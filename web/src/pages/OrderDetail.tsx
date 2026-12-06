@@ -28,7 +28,7 @@ interface Chain {
 }
 interface Order {
   id: number; orderNo: string; status: string; channel: string; currency: string; fxRate: number | null; quoteAmount: number;
-  goodsAmount: number; shippingFee: number; paidJpy: number; shippingPaidJpy: number; payMode: string; route: string | null;
+  goodsAmount: number; depositAmount: number; shippingFee: number; paidJpy: number; shippingPaidJpy: number; payMode: string; route: string | null;
   remark: string | null; createdAt: string; customer: { id: number; name: string; type: string; level: string };
   items: Item[]; tasks: Task[]; purchaseRecords: Record_[]; taxChain: Chain[];
   payments: { id: number; method: string; currency: string; amount: string; amountJpy: number; purpose: string; externalId: string | null; paidAt: string }[];
@@ -173,7 +173,7 @@ export function OrderDetail() {
       </div>
 
       <div className="cols">
-        <Card className="grow2" title="收款记录" extra={<span className="muted">商品已收 {yen(o.paidJpy)} / {yen(o.goodsAmount)} · 邮费已收 {yen(o.shippingPaidJpy)} / {yen(o.shippingFee)}</span>}>
+        <Card className="grow2" title="收款记录" extra={<span className="muted">{o.payMode === 'deposit' && <>定金 {yen(o.depositAmount)}{o.paidJpy >= o.depositAmount ? '（已付）' : '（未付够）'} · {o.paidJpy < o.goodsAmount ? <b className="wait">尾款待收 {yen(o.goodsAmount - o.paidJpy)}，付清才能发货</b> : '尾款已付清'} · </>}商品已收 {yen(o.paidJpy)} / {yen(o.goodsAmount)} · 邮费已收 {yen(o.shippingPaidJpy)} / {yen(o.shippingFee)}</span>}>
           <Table
             rows={o.payments}
             rowKey={(r) => r.id}
@@ -221,7 +221,8 @@ export function OrderDetail() {
 }
 
 function PaymentModal({ open, order, onClose, onSubmit }: { open: boolean; order: Order; onClose(): void; onSubmit(b: object): void }) {
-  const goodsDue = order.goodsAmount - order.paidJpy;
+  // 定金单在待付款时默认先收定金
+  const goodsDue = order.payMode === 'deposit' && order.status === 'pending_payment' ? order.depositAmount - order.paidJpy : order.goodsAmount - order.paidJpy;
   const f = useForm({ purpose: 'goods', method: order.currency === 'CNY' ? 'wechat' : 'bank', currency: order.currency, amount: '', amountJpy: String(goodsDue > 0 ? goodsDue : ''), externalId: '' });
   const jpy = f.v.currency === 'JPY';
   return (

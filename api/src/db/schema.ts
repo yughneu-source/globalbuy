@@ -306,7 +306,8 @@ export const orders = pgTable('orders', {
   shippingFee: yen('shipping_fee').notNull().default(0),
   paidJpy: yen('paid_jpy').notNull().default(0),
   shippingPaidJpy: yen('shipping_paid_jpy').notNull().default(0),
-  payMode: text('pay_mode').notNull().default('full'),
+  payMode: text('pay_mode').notNull().default('full'),   // full 全款 / credit 授信 / deposit 定金
+  depositAmount: yen('deposit_amount').notNull().default(0), // 定金模式：收到这个数开始采购，付清才能发货
   route: shipRoute('route'),
   addressId: ref('address_id').references(() => customerAddresses.id),
   needsReview: boolean('needs_review').notNull().default(false),

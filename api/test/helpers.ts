@@ -46,6 +46,7 @@ export async function setup(overrides: Partial<AppConfig> = {}): Promise<TestCtx
   const cfg: AppConfig = {
     databaseUrl: dbUrl, port: 0, companyName: '株式会社テスト', costCapitalRate: 0.005, costQcRate: 0.005,
     paymentFeeRateRetail: 0.015, paymentFeeRateWholesale: 0, buyerTimeoutPenalty: 5, taskDeadlineHours: 6, creditApprovalThreshold: 2_000_000,
+    retailPriceFactor: 1.1, retailMinMargin: 0.05, depositRate: 0.3,
     jwtSecret: 'test-secret-test-secret-test-secret-0123456789', adminTokenTtl: 3600, buyerTokenTtl: 3600, customerTokenTtl: 3600, smsDevEcho: true,
     ...overrides,
   };

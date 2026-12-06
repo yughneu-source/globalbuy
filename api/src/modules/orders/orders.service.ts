@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { assertCustomerVisible, blank, byCustomerScope, canSeeProfit, scopedOwnerId } from '../../common/auth/scope';
+import { APP_CONFIG, AppConfig } from '../../common/config';
 import { DB } from '../../common/db.module';
 import { businessNo, tempNo } from '../../common/util';
 import { Db, DbOrTx } from '../../db/client';
@@ -21,7 +22,8 @@ export interface CreateOrderInput {
   customerId: number;
   channel: string;
   currency?: string;
-  payMode?: 'full' | 'credit';
+  payMode?: 'full' | 'credit' | 'deposit';
+  depositAmount?: number; // 定金模式可指定定金，不填按 DEPOSIT_RATE
   route?: 'jp_direct' | 'cbec' | 'hk_transit';
   addressId?: number;
   remark?: string;
@@ -42,6 +44,7 @@ export interface PaymentInput {
 export class OrdersService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(APP_CONFIG) private readonly cfg: AppConfig,
     private readonly quotes: QuoteService,
     private readonly catalog: CatalogService,
     private readonly parties: PartiesService,
@@ -72,9 +75,14 @@ export class OrdersService {
       const fx = await this.catalog.latestFx(currency, tx);
       const fxRate = fx ? Math.round(fx.jpyPerUnit * (1 - fx.markup) * 1e6) / 1e6 : null; // 客户汇率 = 牌价 × (1 − 加点)
       const needsReview = quoted.some((q) => q.marginWarning);
+      let depositAmount = 0;
+      if (payMode === 'deposit') {
+        depositAmount = input.depositAmount ?? Math.round(goodsAmount * this.cfg.depositRate);
+        if (depositAmount <= 0 || depositAmount >= goodsAmount) throw new DomainError('invalid_deposit', '定金需大于 0 且小于商品总额');
+      } else if (input.depositAmount !== undefined) throw new DomainError('invalid_deposit', '只有定金付款方式才能设置定金');
 
       const [o] = await tx.insert(orders).values({
-        orderNo: tempNo(), customerId: c.id, channel: input.channel, currency, fxRate, goodsAmount, payMode,
+        orderNo: tempNo(), customerId: c.id, channel: input.channel, currency, fxRate, goodsAmount, payMode, depositAmount,
         route: input.route ?? null, addressId: input.addressId ?? null, remark: input.remark ?? null, placedBy: input.placedBy ?? null,
         needsReview, status: needsReview ? 'quoting' : 'pending_payment',
       }).returning();
@@ -200,13 +208,16 @@ export class OrdersService {
     return this.db.transaction(async (tx) => {
       const o = await this.lock(tx, id);
       const purpose = p.purpose ?? 'goods';
-      if (purpose === 'goods' && o.status !== 'pending_payment') throw conflict('invalid_status', '订单当前不在待付款状态');
+      // 定金单：开始采购后还可以继续收尾款，直到付清
+      const balanceOpen = o.payMode === 'deposit' && ['paid', 'purchasing', 'purchased', 'inbound'].includes(o.status) && o.paidJpy < o.goodsAmount;
+      if (purpose === 'goods' && o.status !== 'pending_payment' && !balanceOpen) throw conflict('invalid_status', '订单当前不在待付款状态');
       if (o.status === 'cancelled') throw conflict('invalid_status', '订单已取消');
       await tx.insert(payments).values({ ...p, purpose, amount: p.amount.toFixed(2), orderId: id });
       if (purpose === 'goods') {
         const paidJpy = o.paidJpy + p.amountJpy;
         await tx.update(orders).set({ paidJpy, updatedAt: new Date() }).where(eq(orders.id, id));
-        if (paidJpy >= o.goodsAmount) await this.markPaid(tx, id);
+        const threshold = o.payMode === 'deposit' ? o.depositAmount : o.goodsAmount;
+        if (o.status === 'pending_payment' && paidJpy >= threshold) await this.markPaid(tx, id);
       }
       return this.get(id, tx);
     });

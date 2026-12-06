@@ -68,6 +68,11 @@ export class FulfillmentService {
         if (ib.qcStatus !== 'passed') throw conflict('qc_failed', `${ib.barcode} 质检未通过，不能发货`);
         if (ib.warehouseId !== w.id) throw conflict('wrong_warehouse', `${ib.barcode} 不在 ${w.name}`);
       }
+      // 定金单：尾款付清才能发货
+      const unpaid = await tx.selectDistinct({ orderNo: orders.orderNo, due: sql<number>`${orders.goodsAmount} - ${orders.paidJpy}` })
+        .from(orderItems).innerJoin(orders, eq(orders.id, orderItems.orderId))
+        .where(and(inArray(orderItems.id, ibs.map((x) => x.rec.orderItemId)), eq(orders.payMode, 'deposit'), sql`${orders.paidJpy} < ${orders.goodsAmount}`));
+      if (unpaid.length) throw conflict('balance_due', `尾款未付清，不能发货：${unpaid.map((u) => `${u.orderNo} 还差 ¥${Number(u.due).toLocaleString()}`).join('；')}`);
       const shipped = await tx.select().from(shipmentItems).where(inArray(shipmentItems.inboundId, input.inboundIds));
       if (shipped.length) throw conflict('already_shipped', '部分商品已发货');
 
@@ -116,6 +121,7 @@ export class FulfillmentService {
     const rows = await this.db.select({
       inbound: inbounds, orderId: orderItems.orderId, orderNo: orders.orderNo, route: orders.route, customerName: customers.name,
       description: orderItems.description, warehouse: warehouses.code,
+      balanceDue: sql<number>`case when ${orders.payMode} = 'deposit' then greatest(${orders.goodsAmount} - ${orders.paidJpy}, 0) else 0 end`.mapWith(Number),
     })
       .from(inbounds)
       .innerJoin(purchaseRecords, eq(purchaseRecords.id, inbounds.purchaseRecordId))

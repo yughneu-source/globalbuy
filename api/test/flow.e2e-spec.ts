@@ -77,9 +77,9 @@ describe('GlobalBuy M1 业务流程', () => {
     expect(prada.marginWarning).toBe(true);
     expect(prada.margin.profit).toBeLessThan(0);
 
-    // 零售尚未设置上浮规则 → 需手工报价
-    const res = await post('/admin/quote', { customerId: ctx.retail, skuId: ctx.loveSku }, 400);
-    expect(res.code).toBe('no_price_rule');
+    // 零售没有单独的上浮规则 → 默认官网含税价 × 1.10
+    const retail = await post('/admin/quote', { customerId: ctx.retail, skuId: ctx.loveSku });
+    expect(retail).toMatchObject({ priceFactor: 1.1, unitPrice: 1_100_000, ruleId: null, minMargin: 0.05 });
   });
 
   it('同行授信订单：下单 → 授信确认 → 自动生成 B 类任务', async () => {
@@ -270,5 +270,30 @@ describe('GlobalBuy M1 业务流程', () => {
     expect(res.code).toBe('credit_exceeded');
     const retailCredit = await post('/admin/orders', { customerId: ctx.retail, payMode: 'credit', items: [{ skuId: ctx.toteSku, unitPriceOverride: 600_000, qty: 1 }] }, 400);
     expect(retailCredit.code).toBe('credit_not_allowed');
+  });
+
+  it('零售定金单：付够定金开始采购，尾款付清才能发货', async () => {
+    const yen = (amountJpy: number) => ({ method: 'bank', currency: 'JPY', amount: amountJpy, amountJpy });
+    await post('/admin/orders', { customerId: ctx.retail, payMode: 'full', depositAmount: 100_000, items: [{ skuId: ctx.toteSku, qty: 1 }] }, 400);
+    const o = await post('/admin/orders', { customerId: ctx.retail, payMode: 'deposit', currency: 'JPY', items: [{ skuId: ctx.toteSku, qty: 1 }] });
+    expect(o).toMatchObject({ status: 'pending_payment', payMode: 'deposit', goodsAmount: 550_000, depositAmount: 165_000 }); // 50 万 × 1.10，定金 30%
+    await post(`/admin/orders/${o.id}/payments`, yen(100_000));
+    expect((await get(`/admin/orders/${o.id}`)).status).toBe('pending_payment');
+    await post(`/admin/orders/${o.id}/payments`, yen(65_000));
+    const paid = await get(`/admin/orders/${o.id}`);
+    expect(['paid', 'purchasing']).toContain(paid.status);
+    expect(paid.tasks.length).toBeGreaterThan(0);                                 // 已开始采购
+
+    const item = paid.items[0];
+    const rec = await post(`/admin/order-items/${item.id}/purchase-records`, { storeName: 'ディオール 銀座', paidAmount: 500_000, consumptionTax: 45_455, invoiceRegNo: 'T1234567890123' });
+    await post(`/admin/purchase-records/${rec.id}/verify`, { approve: true });   // 超级管理员可核验自己登记的（留审计）
+    const ib = await post('/admin/inbounds', { purchaseRecordId: rec.id, warehouseCode: 'JP-TYO' });
+    const pending = await get('/admin/inbounds/pending-shipment?warehouse=JP-TYO');
+    expect(pending.find((r: { inbound: { id: number } }) => r.inbound.id === ib.id)).toMatchObject({ balanceDue: 385_000 });
+    const blocked = await post('/admin/shipments', { inboundIds: [ib.id], route: 'jp_direct', warehouseCode: 'JP-TYO', carrier: 'EMS' }, 409);
+    expect(blocked.code).toBe('balance_due');
+    await post(`/admin/orders/${o.id}/payments`, yen(385_000));                 // 尾款
+    await post(`/admin/orders/${o.id}/payments`, yen(1), 409);                    // 已付清，不再收货款
+    await post('/admin/shipments', { inboundIds: [ib.id], route: 'jp_direct', warehouseCode: 'JP-TYO', carrier: 'EMS' });
   });
 });

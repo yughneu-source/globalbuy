@@ -13,7 +13,7 @@ const itemSchema = z.object({
 const orderSchema = z.object({
   customerId: z.number().int().positive(),
   channel: z.enum(['admin', 'miniapp', 'wholesale_portal', 'overseas_web', 'api']).default('admin'),
-  currency: z.string().length(3).optional(), payMode: z.enum(['full', 'credit']).optional(),
+  currency: z.string().length(3).optional(), payMode: z.enum(['full', 'credit', 'deposit']).optional(), depositAmount: z.number().int().positive().optional(),
   route: z.enum(['jp_direct', 'cbec', 'hk_transit']).optional(), addressId: z.number().int().positive().optional(),
   remark: z.string().optional(), items: z.array(itemSchema).min(1),
 });

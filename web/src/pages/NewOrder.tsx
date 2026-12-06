@@ -20,6 +20,7 @@ export function NewOrder() {
   const [customerId, setCustomerId] = useState('');
   const [customer, setCustomer] = useState<Customer>();
   const [payMode, setPayMode] = useState('full');
+  const [deposit, setDeposit] = useState('');
   const [route, setRoute] = useState('');
   const [remark, setRemark] = useState('');
   const [lines, setLines] = useState<Line[]>([blank()]);
@@ -54,7 +55,7 @@ export function NewOrder() {
 
   const submit = async () => {
     const o = await run(() => api.post<{ id: number }>('/admin/orders', {
-      customerId: Number(customerId), payMode, route: str(route), remark: str(remark), currency: customer?.currency,
+      customerId: Number(customerId), payMode, ...(payMode === 'deposit' && num(deposit) ? { depositAmount: num(deposit) } : {}), route: str(route), remark: str(remark), currency: customer?.currency,
       items: ok.map((l) => ({ ...payload(l), qty: num(l.qty) ?? 1, description: str(l.description) })),
     }), '订单已创建');
     if (o) nav(`/orders/${o.id}`);
@@ -65,7 +66,10 @@ export function NewOrder() {
       <Card title="客户与付款">
         <FormGrid>
           <CustomerSelect value={customerId} onChange={(v, c) => { setCustomerId(v); setCustomer(c); setPayMode(c?.creditLimit ? 'credit' : 'full'); setQuotes({}); }} />
-          <Field label="付款方式"><Select value={payMode} onChange={(e) => setPayMode(e.target.value)} options={[['full', '先付款'], ['credit', '授信（从额度扣除）']]} /></Field>
+          <Field label="付款方式" hint={payMode === 'deposit' ? '收到定金开始采购，尾款付清才能发货' : undefined}>
+            <Select value={payMode} onChange={(e) => setPayMode(e.target.value)} options={[['full', '先付款'], ['deposit', '定金（先付一部分）'], ['credit', '授信（从额度扣除）']]} />
+          </Field>
+          {payMode === 'deposit' && <Field label="定金（日元）" hint="不填按商品总额的 30%"><Input type="number" min={1} value={deposit} onChange={(e) => setDeposit(e.target.value)} /></Field>}
           <Field label="发货方式"><Select value={route} onChange={(e) => setRoute(e.target.value)} placeholder="稍后决定" options={[['jp_direct', '日本直邮'], ['cbec', '跨境电商'], ['hk_transit', '香港中转']]} /></Field>
           <Field label="报价币种"><Input value={customer?.currency ?? ''} disabled /></Field>
         </FormGrid>
@@ -81,7 +85,7 @@ export function NewOrder() {
               <Field label="官网含税价（日元）"><Input type="number" min={0} disabled={!!l.skuId} value={l.listPrice} onChange={(e) => update(l.key, { listPrice: e.target.value })} /></Field>
               <Field label="数量"><Input type="number" min={1} value={l.qty} onChange={(e) => update(l.key, { qty: e.target.value })} /></Field>
               <Field label="采购方式"><Select value={l.procurement} onChange={(e) => update(l.key, { procurement: e.target.value })} placeholder="按品牌默认" options={Object.entries(PROCUREMENT)} /></Field>
-              <Field label="手工单价" hint="零售未设上浮规则时必填"><Input type="number" min={0} value={l.override} onChange={(e) => update(l.key, { override: e.target.value })} /></Field>
+              <Field label="手工单价" hint="不填按报价规则；零售没有规则时按官网价 × 1.10"><Input type="number" min={0} value={l.override} onChange={(e) => update(l.key, { override: e.target.value })} /></Field>
               {!l.skuId && <Field label="商品描述" wide><Input value={l.description} placeholder="如：Lady Dior 中号 黑色 金扣" onChange={(e) => update(l.key, { description: e.target.value })} /></Field>}
             </FormGrid>
             {!customerId && ready(l) && <p className="muted">先选择客户才能试算。</p>}

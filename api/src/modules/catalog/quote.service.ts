@@ -80,6 +80,10 @@ export class QuoteService {
     } else if (rule) {
       factor = rule.priceFactor;
       price = unitPrice(listPrice, factor, rule.scarcityPremium);
+    } else if (customer.type !== 'wholesale') {
+      // 零售 / 海外没有单独规则时按默认上浮比例（官网含税价 × 1.10）
+      factor = this.cfg.retailPriceFactor;
+      price = unitPrice(listPrice, factor, 0);
     } else {
       throw new DomainError('no_price_rule', `${brand.nameZh} 尚未设置${customer.type === 'wholesale' ? '同行' : '零售'}报价规则，请手工报价`);
     }
@@ -92,7 +96,7 @@ export class QuoteService {
       qcRate: this.cfg.costQcRate,
       paymentFeeRate: customer.type === 'wholesale' ? this.cfg.paymentFeeRateWholesale : this.cfg.paymentFeeRateRetail,
     });
-    const minMargin = rule?.minMargin ?? null;
+    const minMargin = rule?.minMargin ?? (customer.type !== 'wholesale' && input.unitPriceOverride === undefined ? this.cfg.retailMinMargin : null);
     return {
       brandId, skuId, description, listPrice, priceFactor: factor, unitPrice: price, procurement,
       ruleId: rule?.id ?? null, minMargin,

@@ -15,7 +15,7 @@ const quoteSchema = z.object({
   unitPriceOverride: yen.positive().optional(), procurement: z.enum(['A', 'B', 'C']).optional(), note: z.string().optional(),
 });
 const convertSchema = z.object({
-  payMode: z.enum(['full', 'credit']).optional(), route: z.enum(['jp_direct', 'cbec', 'hk_transit']).optional(),
+  payMode: z.enum(['full', 'credit', 'deposit']).optional(), route: z.enum(['jp_direct', 'cbec', 'hk_transit']).optional(),
   addressId: z.number().int().positive().optional(), currency: z.string().length(3).optional(),
 });
 const status = z.enum(['open', 'quoted', 'waiting', 'ordered', 'closed']);

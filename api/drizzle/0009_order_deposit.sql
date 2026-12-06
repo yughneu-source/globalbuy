@@ -1,0 +1,1 @@
+ALTER TABLE "orders" ADD COLUMN "deposit_amount" bigint DEFAULT 0 NOT NULL;

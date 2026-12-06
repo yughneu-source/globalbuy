@@ -8,6 +8,9 @@ export interface AppConfig {
   paymentFeeRateWholesale: number;
   buyerTimeoutPenalty: number;
   taskDeadlineHours: number;
+  retailPriceFactor: number;       // 零售 / 海外客户没有设置报价规则时：官网含税价 × 这个系数（默认 1.10）
+  retailMinMargin: number;         // 默认零售价的利润下限，低于需审核
+  depositRate: number;             // 定金比例（默认 30%）：付定金后开始采购，付清尾款才能发货
   creditApprovalThreshold: number; // 授信额度超过这个数（日元）需超级管理员批准，否则财务即可
   jwtSecret: string;
   adminTokenTtl: number;   // 秒
@@ -31,6 +34,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     paymentFeeRateWholesale: num(env.PAYMENT_FEE_RATE_WHOLESALE, 0),
     buyerTimeoutPenalty: num(env.BUYER_TIMEOUT_PENALTY, 5),
     taskDeadlineHours: num(env.TASK_DEADLINE_HOURS, 6),
+    retailPriceFactor: num(env.RETAIL_PRICE_FACTOR, 1.1),
+    retailMinMargin: num(env.RETAIL_MIN_MARGIN, 0.05),
+    depositRate: num(env.DEPOSIT_RATE, 0.3),
     creditApprovalThreshold: num(env.CREDIT_APPROVAL_THRESHOLD, 2_000_000),
     jwtSecret: env.JWT_SECRET ?? '',
     adminTokenTtl: num(env.ADMIN_TOKEN_TTL, 12 * 3600),

@@ -26,7 +26,7 @@ export function PriceRules() {
   const remove = (r: Rule) => confirm('删除这条报价规则？') && run(() => api.del(`/admin/price-rules/${r.id}`), '已删除').then((x) => x && reload());
 
   return (
-    <Page title="报价规则" sub="优先级：规格 > 款式 > 品牌；指定客户等级的优先。同行按含税价折扣（如 0.9 = 9 折），零售按原价上浮（如 1.15）。邮费另计。"
+    <Page title="报价规则" sub="优先级：规格 > 款式 > 品牌；指定客户等级的优先。同行按含税价折扣（如 0.9 = 9 折），零售按原价上浮（如 1.15）；零售没有设置规则的品牌默认 × 1.10。邮费另计。"
       actions={merch && <Btn kind="primary" onClick={() => setEdit('new')}>+ 新增规则</Btn>}>
       <Card>
         <div className="filters" style={{ marginBottom: 12 }}>

@@ -61,7 +61,7 @@ export const LEVEL_DEFAULTS: Record<number, { perOrderLimit: number; commissionR
   5: { perOrderLimit: 3_000_000, commissionRate: 0.03 },
 };
 export const levelTone = (l: number) => (l >= 4 ? 'purple' : l >= 2 ? 'blue' : 'gray') as 'purple' | 'blue' | 'gray';
-export const PAY_MODE: Record<string, string> = { full: '先付款', credit: '授信' };
+export const PAY_MODE: Record<string, string> = { full: '先付款', credit: '授信', deposit: '定金' };
 export const CHANNEL_KIND: Record<string, string> = { department_store: '百货商场', boutique: '品牌直营店', online: '官网' };
 export const ORDER_CHANNEL: Record<string, string> = { admin: '后台录入', miniapp: '零售小程序', wholesale_portal: '批发门户', overseas_web: '海外站', api: '接口' };
 export const PAYMENT_METHOD: Record<string, string> = {

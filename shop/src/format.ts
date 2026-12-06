@@ -31,7 +31,7 @@ export const DEMAND_STATUS: Labels = {
 export const STATEMENT_STATUS: Labels = { confirmed: ['待付款', 'amber'], partially_paid: ['部分已付', 'amber'], paid: ['已结清', 'green'] };
 export const TAG: Record<string, string> = { hot: '热门', new: '新品', limited: '限量', allocation: '配货' };
 export const ROUTE: Record<string, string> = { jp_direct: '日本直邮', hk_transit: '香港中转', cbec: '跨境电商' };
-export const PAY_MODE: Record<string, string> = { full: '先付款', credit: '授信月结' };
+export const PAY_MODE: Record<string, string> = { full: '先付款', credit: '授信月结', deposit: '定金' };
 export const PAYMENT_METHOD: Record<string, string> = { wechat: '微信', alipay: '支付宝', card: '银行卡', bank: '银行转账', paypal: 'PayPal' };
 export const COUNTRY: Record<string, string> = { CN: '中国大陆', HK: '香港', TW: '台湾', US: '美国', SG: '新加坡', JP: '日本' };
 export const skuLabel = (s: { color: string | null; size: string | null; skuCode?: string | null }) => [s.color, s.size].filter(Boolean).join(' · ') || s.skuCode || '标准款';

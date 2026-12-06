@@ -110,7 +110,7 @@ export class DemandsService {
   }
 
   /** 客户确认报价 → 生成订单（同一事务） */
-  async convert(id: number, opts: { payMode?: 'full' | 'credit'; route?: 'jp_direct' | 'cbec' | 'hk_transit'; addressId?: number; currency?: string }, by: { channel?: string; customerId?: number } = {}) {
+  async convert(id: number, opts: { payMode?: 'full' | 'credit' | 'deposit'; route?: 'jp_direct' | 'cbec' | 'hk_transit'; addressId?: number; currency?: string }, by: { channel?: string; customerId?: number } = {}) {
     return this.db.transaction(async (tx) => {
       const [d] = await tx.select().from(demandRequests).where(eq(demandRequests.id, id)).for('update');
       if (!d || (by.customerId && d.customerId !== by.customerId)) throw notFound('需求单', id);

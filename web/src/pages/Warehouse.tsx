@@ -14,7 +14,7 @@ interface PendingIn {
 }
 interface PendingShip {
   inbound: { id: number; barcode: string; qcStatus: string; photos: string[] | null; receivedAt: string };
-  orderId: number; orderNo: string; route: string | null; customerName: string; description: string; warehouse: string;
+  orderId: number; orderNo: string; route: string | null; customerName: string; description: string; warehouse: string; balanceDue: number;
 }
 interface Shipment {
   id: number; shipmentNo: string; route: string; carrier: string; trackingNo: string | null; exporterName: string; exportDeclarationNo: string | null;
@@ -122,8 +122,8 @@ function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: n
       <ErrorBox error={error} />
       {groups.length === 0 && data && <p className="muted">没有待发货的商品。</p>}
       {groups.map((g) => {
-        const ids = g.map((r) => r.inbound.id);
-        const all = ids.every((i) => sel.has(i));
+        const ids = g.filter((r) => !(r.balanceDue > 0)).map((r) => r.inbound.id); // 尾款未清的不能选
+        const all = ids.length > 0 && ids.every((i) => sel.has(i));
         return (
           <div key={g[0].orderId} style={{ borderTop: '1px solid var(--line2)', padding: '10px 0' }}>
             <label className="check strong">
@@ -133,8 +133,9 @@ function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: n
             <div style={{ paddingLeft: 24, marginTop: 6 }}>
               {g.map((r) => (
                 <label key={r.inbound.id} className="check" style={{ display: 'flex', padding: '3px 0' }}>
-                  <input type="checkbox" checked={sel.has(r.inbound.id)} onChange={(e) => toggle([r.inbound.id], e.target.checked)} />
+                  <input type="checkbox" disabled={r.balanceDue > 0} checked={sel.has(r.inbound.id)} onChange={(e) => toggle([r.inbound.id], e.target.checked)} />
                   {r.description} <span className="muted">· {r.inbound.barcode} · 入库 {day(r.inbound.receivedAt)}</span>
+                  {r.balanceDue > 0 && <Tag tone="amber">尾款未清 {yen(r.balanceDue)}</Tag>}
                 </label>
               ))}
             </div>
