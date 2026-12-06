@@ -1,0 +1,27 @@
+{
+  "collectedAt": "2026-12-06T08:07:28.594Z",
+  "brands": [
+    {
+      "key": "isseymiyake",
+      "ok": true,
+      "files": [
+        "isseymiyake.csv"
+      ],
+      "products": 246,
+      "skus": 680,
+      "noPrice": 0,
+      "noCategory": 0,
+      "byCategory": {
+        "托特包": 230,
+        "单肩 / 斜挎包": 204,
+        "钱包 / 卡包": 81,
+        "手提包": 57,
+        "双肩包": 32,
+        "小皮具 / 挂饰": 27,
+        "围巾 / 丝巾": 24,
+        "帽子": 16,
+        "腰带": 9
+      }
+    }
+  ]
+}
