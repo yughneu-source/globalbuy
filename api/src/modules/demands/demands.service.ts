@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { DB } from '../../common/db.module';
 import { contextUser } from '../../common/request-context';
 import { businessNo, tempNo } from '../../common/util';
 import { Db } from '../../db/client';
-import { customers, demandRequests } from '../../db/schema';
+import { brands, customers, demandRequests } from '../../db/schema';
 import { conflict, DomainError, notFound } from '../../domain/errors';
 import { QuoteService } from '../catalog/quote.service';
 import { OrdersService } from '../orders/orders.service';
@@ -43,7 +43,7 @@ export class DemandsService {
 
   /** 列表；waiting（排队）按登记时间先后排，方便按顺序通知 */
   list(f: { status?: Status; customerId?: number; brandId?: number; mine?: number }) {
-    return this.db.select().from(demandRequests).where(and(
+    return this.view().where(and(
       f.status ? eq(demandRequests.status, f.status) : inArray(demandRequests.status, ['open', 'quoted', 'waiting']),
       f.customerId ? eq(demandRequests.customerId, f.customerId) : undefined,
       f.brandId ? eq(demandRequests.brandId, f.brandId) : undefined,
@@ -51,8 +51,16 @@ export class DemandsService {
     )).orderBy(f.status === 'waiting' ? asc(demandRequests.createdAt) : desc(demandRequests.id)).limit(500);
   }
 
+  /** 带客户名称、品牌名称（商品专员看不到客户列表，也要知道是谁要的） */
+  private view() {
+    return this.db.select({
+      ...getTableColumns(demandRequests), customerName: customers.name, customerType: customers.type, brandName: brands.nameZh,
+    }).from(demandRequests).innerJoin(customers, eq(customers.id, demandRequests.customerId))
+      .leftJoin(brands, eq(brands.id, demandRequests.brandId));
+  }
+
   async get(id: number) {
-    const [d] = await this.db.select().from(demandRequests).where(eq(demandRequests.id, id));
+    const [d] = await this.view().where(eq(demandRequests.id, id));
     if (!d) throw notFound('需求单', id);
     return d;
   }
@@ -125,7 +133,7 @@ export class DemandsService {
   }
 
   private async patch(id: number, set: Partial<typeof demandRequests.$inferInsert>) {
-    const [row] = await this.db.update(demandRequests).set({ ...set, updatedAt: new Date() }).where(eq(demandRequests.id, id)).returning();
-    return row;
+    await this.db.update(demandRequests).set({ ...set, updatedAt: new Date() }).where(eq(demandRequests.id, id));
+    return this.get(id);
   }
 }

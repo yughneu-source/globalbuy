@@ -25,6 +25,8 @@ export class DispatchAdminController {
     });
   }
 
+  @Get('tasks/:id/candidates') candidates(@Param('id', idParam) id: number) { return this.svc.candidates(id); }
+
   @Post('tasks/:id/assign') assign(@Param('id', idParam) id: number,
     @Body(new ZodPipe(z.object({ buyerId: z.number().int().positive(), deadline: z.coerce.date().optional() }))) b: { buyerId: number; deadline?: Date }) {
     return this.svc.assign(id, b.buyerId, b.deadline);

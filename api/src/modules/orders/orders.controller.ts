@@ -30,8 +30,8 @@ export class OrdersController {
   constructor(private readonly svc: OrdersService) {}
 
   @Roles('cs', 'wholesale_manager') @Post('orders') create(@Body(new ZodPipe(orderSchema)) o: z.infer<typeof orderSchema>) { return this.svc.create(o); }
-  @Roles('cs', 'wholesale_manager', 'finance', 'purchase_lead', 'warehouse') @Get('orders') list(@Query('status') status?: string, @Query('customerId') customerId?: string) {
-    return this.svc.list({ status: orderStatus.optional().parse(status || undefined), customerId: customerId ? Number(customerId) : undefined });
+  @Roles('cs', 'wholesale_manager', 'finance', 'purchase_lead', 'warehouse') @Get('orders') list(@Query('status') status?: string, @Query('customerId') customerId?: string, @Query('q') q?: string) {
+    return this.svc.list({ status: orderStatus.optional().parse(status || undefined), customerId: customerId ? Number(customerId) : undefined, q: q || undefined });
   }
   @Roles('cs', 'wholesale_manager', 'finance', 'purchase_lead', 'warehouse') @Get('orders/:id') get(@Param('id', idParam) id: number) { return this.svc.get(id); }
   @Roles('finance') @Post('orders/:id/approve') approve(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ note: z.string().optional() }))) b: { note?: string }) {

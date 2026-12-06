@@ -12,6 +12,7 @@ npm run db:migrate              # 建表
 npm run db:seed                 # 导入 data/brands.csv 的 92 个品牌 + 同行报价规则 + 仓库
 ADMIN_PASSWORD='至少10位含字母数字' npm run admin:create -w api -- --email you@example.com --name 张三   # 第一个超级管理员
 npm run dev                     # http://localhost:3000
+npm run dev:web                 # 管理后台 http://localhost:5173（见 web/README.md）
 ```
 
 > 根目录 `.env` 需复制一份到 `api/.env`（或在环境变量中设置）。
@@ -38,6 +39,7 @@ src/
     dispatch/     付款后生成采购任务、抢单、指派、到店、小票、核验、买不到、超时改派
     fulfillment/  入库质检、发货（出口人强制为本公司）、补录出口单据
     tax/          退税台账、按期汇总、导出 CSV、标记已申报
+    dashboard/    工作台：今日数字、需要马上处理的事项
     demands/      需求单：发图找货、认领、报价、排队、转订单
     settlements/  买手佣金结算单、同行对账单、收款冲账（allocation 冲账规则）
     auth/         员工登录、买手验证码登录、员工账号管理、短信发送接口
@@ -53,18 +55,19 @@ drizzle/          数据库迁移 SQL
 
 | 模块 | 接口 |
 |---|---|
+| 工作台 | `GET /admin/dashboard`（今日数字 + 需要马上处理的事项；所有员工） |
 | 登录 | `POST /auth/admin/login` · `POST /auth/buyer/code` · `POST /auth/buyer/login` · `GET /auth/me` · `POST /auth/password` · `POST /auth/logout-all` · `GET /buyer/me` · `POST /buyer/logout-all` |
 | 员工管理 | `GET/POST /admin/users` · `PATCH /admin/users/:id`（改角色 / 停用 / 重置密码；仅超级管理员） |
 | 商品 | `GET /admin/brands?q=` · `GET/PATCH /admin/brands/:id` · `GET /admin/brands/:id/channels` · `POST/GET /admin/products` · `GET /admin/products/:id` · `POST /admin/products/:id/skus` · `PATCH /admin/skus/:id`（改官网价自动记历史） |
-| 报价 | `GET/POST /admin/price-rules` · `PATCH/DELETE /admin/price-rules/:id` · `POST /admin/fx-rates` · `GET /admin/fx-rates/:currency` · `POST /admin/quote`（报价试算） |
+| 报价 | `GET/POST /admin/price-rules` · `PATCH/DELETE /admin/price-rules/:id` · `POST/GET /admin/fx-rates` · `GET /admin/fx-rates/:currency` · `POST /admin/quote`（报价试算） |
 | 采购渠道 | `GET/POST /admin/channels` · `POST /admin/channels/:id/discounts` |
 | 客户 / 买手 | `GET/POST /admin/customers` · `GET/PATCH /admin/customers/:id` · `GET /admin/customers/:id/credit` · `POST /admin/customers/:id/addresses` · `GET/POST /admin/buyers` · `GET/PATCH /admin/buyers/:id` |
-| 订单 | `POST/GET /admin/orders` · `GET /admin/orders/:id` · `POST /admin/orders/:id/approve` · `/payments` · `/confirm-credit` · `/cancel` · `/delivered` · `/complete` · `PATCH /admin/orders/:id/shipping-fee` · `POST /admin/order-items/:id/cancel` |
-| 派单 | `GET /admin/tasks` · `POST /admin/tasks/:id/assign` · `POST /admin/tasks/process-timeouts` · `POST /admin/order-items/:id/redispatch` · `POST /admin/order-items/:id/purchase-records`（A 类 / 员工直接登记） · `GET /admin/purchase-records/pending` · `POST /admin/purchase-records/:id/verify` |
+| 订单 | `POST/GET /admin/orders?status=&customerId=&q=` · `GET /admin/orders/:id` · `POST /admin/orders/:id/approve` · `/payments` · `/confirm-credit` · `/cancel` · `/delivered` · `/complete` · `PATCH /admin/orders/:id/shipping-fee` · `POST /admin/order-items/:id/cancel` |
+| 派单 | `GET /admin/tasks` · `GET /admin/tasks/:id/candidates`（推荐买手） · `POST /admin/tasks/:id/assign` · `POST /admin/tasks/process-timeouts` · `POST /admin/order-items/:id/redispatch` · `POST /admin/order-items/:id/purchase-records`（A 类 / 员工直接登记） · `GET /admin/purchase-records/pending` · `POST /admin/purchase-records/:id/verify` |
 | 买手端 | `GET /buyer/hall` · `GET /buyer/tasks` · `POST /buyer/tasks/:id/grab` · `/arrive` · `/receipt` · `/fail` · `GET /buyer/earnings`（进行中 / 待结算 / 结算单） · `GET /buyer/settlements/:id` |
 | 需求单 | `POST/GET /admin/demands?status=&mine=1` · `GET /admin/demands/:id` · `POST /admin/demands/:id/claim` · `/quote` · `/wait` · `/convert`（转订单） · `/close` |
 | 结算 | `POST /admin/settlements/buyer-commissions/generate` · `POST /admin/settlements/wholesale-statements/generate` · `GET /admin/settlements?kind=&status=` · `GET/DELETE /admin/settlements/:id` · `GET /admin/settlements/:id/export`（CSV） · `POST /admin/settlements/:id/adjustments` · `DELETE /admin/settlements/:id/lines/:lineId` · `POST /admin/settlements/:id/confirm` · `/payments` |
-| 仓储物流 | `POST /admin/inbounds` · `GET /admin/inbounds/pending-shipment` · `POST /admin/shipments` · `GET/PATCH /admin/shipments/:id` |
+| 仓储物流 | `GET /admin/warehouses` · `GET /admin/purchase-records/pending-inbound` · `POST /admin/inbounds` · `GET /admin/inbounds/pending-shipment` · `GET /admin/shipments?missingDocs=1` · `POST /admin/shipments` · `GET/PATCH /admin/shipments/:id` |
 | 退税 | `GET /admin/tax-ledger?period=&status=` · `GET /admin/tax-ledger/summary` · `GET /admin/tax-ledger/export?period=`（CSV） · `POST /admin/tax-ledger/file` |
 
 ## 登录与权限
@@ -99,4 +102,5 @@ drizzle/          数据库迁移 SQL
 - **需求单**：客户发图 / 链接 → 员工认领 → 匹配到规格后自动报价（超过客户心理价会提示）→ 报价 24 小时内可一键转订单（订单明细记录来源需求单）；暂时买不到的进入排队，按登记先后排序。
 - **买手佣金**：按期间（日本时间）汇总已交货（入库）的任务，每位买手一张草稿；同一任务只会结算一次，作废草稿后可重新生成。可加扣款 / 奖励调整，财务确认后买手端才能看到，付款不能超过未付金额。
 - **同行对账单**：按期间汇总已发货的授信订单（货款 + 邮费 − 已收），每个同行一张；收款按订单先后、先货款后邮费自动冲账，同步减少授信占用；对账单收齐后，因折让产生的订单尾差自动记为"对账调整"结平。
+- **推荐买手**：在岗、单笔额度够；定向（C 类）只推荐资深；有该品牌关系的优先，其次按成功率、信用分；近 30 天在同一门店买过该品牌 3 次及以上的排除（避免账户被品牌限购）。
 - **取消单件**：减少订单应收金额与授信占用；已开始采购的订单只能逐件取消。

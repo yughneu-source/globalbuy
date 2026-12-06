@@ -1,0 +1,127 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { DB } from '../../common/db.module';
+import { todayJst } from '../../common/util';
+import { Db } from '../../db/client';
+import {
+  buyers, buyerTasks, customers, demandRequests, inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger,
+} from '../../db/schema';
+import { periodOf } from '../../domain/tax';
+import { jstRange } from '../settlements/allocation';
+
+const n = (v: unknown) => Number(v ?? 0);
+
+/** 工作台：今日数字 + 需要马上处理的事项 */
+@Injectable()
+export class DashboardService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  async summary(now = new Date()) {
+    const today = todayJst(now);
+    const [start] = jstRange(today, today);
+    const period = periodOf(now);
+
+    const byType = await this.db.select({ type: customers.type, count: sql<number>`count(*)::int` })
+      .from(orders).innerJoin(customers, eq(customers.id, orders.customerId))
+      .where(gte(orders.createdAt, start)).groupBy(customers.type);
+
+    const [tasks] = await this.db.select({
+      waiting: sql<number>`count(*) filter (where ${buyerTasks.status} = 'waiting_dispatch')::int`,
+      waitingDirected: sql<number>`count(*) filter (where ${buyerTasks.status} = 'waiting_dispatch' and ${buyerTasks.mode} = 'directed')::int`,
+      overdue: sql<number>`count(*) filter (where ${buyerTasks.status} in ('accepted','arrived') and ${buyerTasks.deadline} < now())::int`,
+      timeoutToday: sql<number>`count(*) filter (where ${buyerTasks.status} = 'timeout' and ${buyerTasks.createdAt} >= ${start})::int`,
+      onDutyBuyers: sql<number>`count(distinct ${buyerTasks.buyerId}) filter (where ${buyerTasks.status} in ('accepted','arrived','paid_unverified'))::int`,
+    }).from(buyerTasks);
+
+    const [receipts] = await this.db.select({
+      pending: sql<number>`count(*)::int`,
+      flagged: sql<number>`count(*) filter (where cardinality(coalesce(${purchaseRecords.flags}, '{}')) > 0)::int`,
+    }).from(purchaseRecords)
+      .where(and(eq(purchaseRecords.verified, false), sql`not ('rejected' = any(coalesce(${purchaseRecords.flags}, '{}')))`));
+
+    const [inb] = await this.db.select({ pending: sql<number>`count(*)::int` }).from(purchaseRecords)
+      .innerJoin(orderItems, eq(orderItems.id, purchaseRecords.orderItemId))
+      .leftJoin(inbounds, eq(inbounds.purchaseRecordId, purchaseRecords.id))
+      .where(and(eq(purchaseRecords.verified, true), isNull(inbounds.id), eq(orderItems.status, 'purchased')));
+    const [inbToday] = await this.db.select({ count: sql<number>`count(*)::int` }).from(inbounds).where(gte(inbounds.receivedAt, start));
+
+    // 退税：当期已出口的（可申报 / 已申报）+ 尚未出口、缺单据的在途
+    const tax = await this.db.select({
+      status: taxLedger.status,
+      missingExport: sql<boolean>`'export' = any(coalesce(${taxLedger.missingDocs}, '{}'))`,
+      amount: sql<number>`coalesce(sum(${taxLedger.taxAmount}), 0)::bigint`,
+    }).from(taxLedger)
+      .where(or(eq(taxLedger.period, period), eq(taxLedger.status, 'pending_docs')))
+      .groupBy(taxLedger.status, sql`2`);
+    const sumWhere = (f: (r: (typeof tax)[number]) => boolean) => tax.filter(f).reduce((s, r) => s + n(r.amount), 0);
+    const taxReady = sumWhere((r) => r.status === 'ready' || r.status === 'filed' || r.status === 'refunded');
+    const taxMissingExport = sumWhere((r) => r.status === 'pending_docs' && r.missingExport);
+    const taxMissingOther = sumWhere((r) => r.status === 'pending_docs' && !r.missingExport);
+
+    const proc = await this.db.select({ procurement: orderItems.procurement, count: sql<number>`count(*)::int` })
+      .from(orderItems).innerJoin(orders, eq(orders.id, orderItems.orderId))
+      .where(and(gte(orders.createdAt, start), sql`${orderItems.status} <> 'cancelled'`)).groupBy(orderItems.procurement);
+    const [bs] = await this.db.select({
+      active: sql<number>`count(*) filter (where ${buyers.status} = 'active')::int`,
+    }).from(buyers);
+    const [rev] = await this.db.select({ count: sql<number>`count(*)::int` }).from(orders).where(eq(orders.status, 'quoting'));
+    const [dem] = await this.db.select({ count: sql<number>`count(*)::int` }).from(demandRequests)
+      .where(inArray(demandRequests.status, ['open', 'quoted']));
+
+    return {
+      date: today, period,
+      todayOrders: {
+        total: byType.reduce((s, r) => s + r.count, 0),
+        wholesale: byType.find((r) => r.type === 'wholesale')?.count ?? 0,
+        retail: byType.find((r) => r.type === 'retail')?.count ?? 0,
+        overseas: byType.find((r) => r.type === 'overseas')?.count ?? 0,
+      },
+      tasks, receipts, inbound: { pending: inb.pending, today: inbToday.count },
+      tax: { ready: taxReady, missingExport: taxMissingExport, missingOther: taxMissingOther, total: taxReady + taxMissingExport + taxMissingOther },
+      procurementToday: Object.fromEntries(['A', 'B', 'C'].map((k) => [k, proc.find((p) => p.procurement === k)?.count ?? 0])),
+      buyers: { active: bs.active, onDuty: tasks.onDutyBuyers },
+      ordersToReview: rev.count, openDemands: dem.count,
+      actions: await this.actions(),
+    };
+  }
+
+  /** 需要马上处理：超时任务、凭证有标记、C 类待定向、利润待审核、发货缺出口单据 */
+  private async actions() {
+    const overdue = await this.db.select({
+      id: buyerTasks.id, no: buyerTasks.taskNo, description: orderItems.description, buyerName: buyers.name, deadline: buyerTasks.deadline,
+    }).from(buyerTasks).innerJoin(orderItems, eq(orderItems.id, buyerTasks.orderItemId)).leftJoin(buyers, eq(buyers.id, buyerTasks.buyerId))
+      .where(and(inArray(buyerTasks.status, ['accepted', 'arrived']), lt(buyerTasks.deadline, sql`now()`))).orderBy(asc(buyerTasks.deadline)).limit(10);
+
+    const flagged = await this.db.select({
+      id: purchaseRecords.id, no: buyerTasks.taskNo, description: orderItems.description, flags: purchaseRecords.flags,
+      paidAmount: purchaseRecords.paidAmount, budget: buyerTasks.budget,
+    }).from(purchaseRecords).innerJoin(orderItems, eq(orderItems.id, purchaseRecords.orderItemId))
+      .leftJoin(buyerTasks, eq(buyerTasks.id, purchaseRecords.taskId))
+      .where(and(eq(purchaseRecords.verified, false), sql`cardinality(coalesce(${purchaseRecords.flags}, '{}')) > 0`,
+        sql`not ('rejected' = any(${purchaseRecords.flags}))`)).orderBy(asc(purchaseRecords.id)).limit(10);
+
+    const directed = await this.db.select({ id: buyerTasks.id, no: buyerTasks.taskNo, description: orderItems.description, budget: buyerTasks.budget })
+      .from(buyerTasks).innerJoin(orderItems, eq(orderItems.id, buyerTasks.orderItemId))
+      .where(and(eq(buyerTasks.status, 'waiting_dispatch'), eq(buyerTasks.mode, 'directed'))).orderBy(asc(buyerTasks.id)).limit(10);
+
+    const review = await this.db.select({
+      id: orders.id, no: orders.orderNo, customerName: customers.name,
+      description: sql<string>`(select description from order_items oi where oi.order_id = ${orders.id} order by oi.id limit 1)`,
+      margin: sql<number | null>`(select min(est_margin)::float from order_items oi where oi.order_id = ${orders.id} and oi.margin_warning)`,
+    }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId)).where(eq(orders.status, 'quoting')).orderBy(asc(orders.id)).limit(10);
+
+    const docs = await this.db.select({
+      id: shipments.id, no: shipments.shipmentNo, shippedAt: shipments.shippedAt,
+      missingExport: sql<boolean>`${shipments.exportDeclarationNo} is null`, missingTracking: sql<boolean>`${shipments.trackingNo} is null`,
+      itemCount: sql<number>`(select count(*)::int from shipment_items si where si.shipment_id = ${shipments.id})`,
+    }).from(shipments).where(or(isNull(shipments.exportDeclarationNo), isNull(shipments.trackingNo))).orderBy(asc(shipments.shippedAt)).limit(10);
+
+    return [
+      ...overdue.map((r) => ({ kind: 'task_overdue' as const, refId: r.id, no: r.no, description: r.description, buyerName: r.buyerName, deadline: r.deadline })),
+      ...flagged.map((r) => ({ kind: 'receipt_flagged' as const, refId: r.id, no: r.no, description: r.description, flags: r.flags, diff: r.budget ? r.paidAmount - r.budget : null })),
+      ...directed.map((r) => ({ kind: 'directed_waiting' as const, refId: r.id, no: r.no, description: r.description, budget: r.budget })),
+      ...review.map((r) => ({ kind: 'order_review' as const, refId: r.id, no: r.no, description: r.description, customerName: r.customerName, margin: r.margin })),
+      ...docs.map((r) => ({ kind: 'shipment_docs' as const, refId: r.id, no: r.no, shippedAt: r.shippedAt, missingExport: r.missingExport, missingTracking: r.missingTracking, itemCount: r.itemCount })),
+    ];
+  }
+}

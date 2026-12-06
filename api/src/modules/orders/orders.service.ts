@@ -1,10 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { DB } from '../../common/db.module';
 import { businessNo, tempNo } from '../../common/util';
 import { Db, DbOrTx } from '../../db/client';
-import { buyerTasks, customerAddresses, customers, orderItems, orders, payments, purchaseRecords } from '../../db/schema';
+import {
+  buyers, buyerTasks, customerAddresses, customers, inbounds, orderItems, orders, payments, purchaseChannels, purchaseRecords, shipments, taxLedger,
+} from '../../db/schema';
 import { conflict, DomainError, notFound } from '../../domain/errors';
 import { consumptionTaxOf } from '../../domain/pricing';
 import { OrderStatus } from '../../domain/status';
@@ -83,10 +85,19 @@ export class OrdersService {
     });
   }
 
-  list(f: { status?: OrderStatus; customerId?: number }) {
-    return this.db.select().from(orders).where(and(
+  /** 订单列表：带客户名称、件数和首件商品，供后台列表显示 */
+  list(f: { status?: OrderStatus; customerId?: number; q?: string }) {
+    return this.db.select({
+      id: orders.id, orderNo: orders.orderNo, status: orders.status, customerId: orders.customerId,
+      customerName: customers.name, customerType: customers.type, channel: orders.channel, currency: orders.currency,
+      goodsAmount: orders.goodsAmount, shippingFee: orders.shippingFee, paidJpy: orders.paidJpy, payMode: orders.payMode,
+      route: orders.route, needsReview: orders.needsReview, createdAt: orders.createdAt,
+      itemCount: sql<number>`(select coalesce(sum(qty), 0)::int from order_items oi where oi.order_id = ${orders.id} and oi.status <> 'cancelled')`,
+      firstItem: sql<string | null>`(select description from order_items oi where oi.order_id = ${orders.id} order by oi.id limit 1)`,
+    }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId)).where(and(
       f.status ? eq(orders.status, f.status) : undefined,
       f.customerId ? eq(orders.customerId, f.customerId) : undefined,
+      f.q ? or(ilike(orders.orderNo, `%${f.q}%`), ilike(customers.name, `%${f.q}%`)) : undefined,
     )).orderBy(desc(orders.id)).limit(500);
   }
 
@@ -96,9 +107,34 @@ export class OrdersService {
     const items = await db.select().from(orderItems).where(eq(orderItems.orderId, id));
     const itemIds = items.map((i) => i.id);
     const pays = await db.select().from(payments).where(eq(payments.orderId, id));
-    const tasks = itemIds.length ? await db.select().from(buyerTasks).where(inArray(buyerTasks.orderItemId, itemIds)) : [];
+    const tasks = itemIds.length ? await db.select({
+      ...getTableColumns(buyerTasks), buyerName: buyers.name, channelName: purchaseChannels.name,
+    }).from(buyerTasks).leftJoin(buyers, eq(buyers.id, buyerTasks.buyerId)).leftJoin(purchaseChannels, eq(purchaseChannels.id, buyerTasks.channelId))
+      .where(inArray(buyerTasks.orderItemId, itemIds)).orderBy(buyerTasks.id) : [];
     const records = itemIds.length ? await db.select().from(purchaseRecords).where(inArray(purchaseRecords.orderItemId, itemIds)) : [];
-    return { ...o, quoteAmount: this.toQuote(o.goodsAmount, o.fxRate), items, payments: pays, tasks, purchaseRecords: records, profit: this.profit(items, records) };
+    const [customer] = await db.select({ id: customers.id, name: customers.name, type: customers.type, level: customers.level })
+      .from(customers).where(eq(customers.id, o.customerId));
+    return {
+      ...o, customer, quoteAmount: this.toQuote(o.goodsAmount, o.fxRate), items, payments: pays, tasks, purchaseRecords: records,
+      taxChain: await this.taxChain(db, records.map((r) => r.id)), profit: this.profit(items, records),
+    };
+  }
+
+  /** 退税单据链：每张凭证对应的入库、发货、台账状态 */
+  private async taxChain(db: DbOrTx, recordIds: number[]) {
+    if (!recordIds.length) return [];
+    return db.select({
+      purchaseRecordId: purchaseRecords.id, orderItemId: purchaseRecords.orderItemId, invoiceRegNo: purchaseRecords.invoiceRegNo,
+      verified: purchaseRecords.verified, flags: purchaseRecords.flags, paidAmount: purchaseRecords.paidAmount,
+      inboundId: inbounds.id, barcode: inbounds.barcode, qcStatus: inbounds.qcStatus, photos: inbounds.photos,
+      shipmentId: shipments.id, shipmentNo: shipments.shipmentNo, exportDeclarationNo: shipments.exportDeclarationNo,
+      trackingNo: shipments.trackingNo, ledgerStatus: taxLedger.status, missingDocs: taxLedger.missingDocs,
+      taxAmount: taxLedger.taxAmount, period: taxLedger.period,
+    }).from(purchaseRecords)
+      .leftJoin(inbounds, eq(inbounds.purchaseRecordId, purchaseRecords.id))
+      .leftJoin(taxLedger, eq(taxLedger.purchaseRecordId, purchaseRecords.id))
+      .leftJoin(shipments, eq(shipments.id, taxLedger.shipmentId))
+      .where(inArray(purchaseRecords.id, recordIds)).orderBy(purchaseRecords.id);
   }
 
   private toQuote(jpy: number, fxRate: number | null) {

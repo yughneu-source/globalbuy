@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, or, sql } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { APP_CONFIG, AppConfig } from '../../common/config';
 import { DB } from '../../common/db.module';
 import { businessNo, tempNo } from '../../common/util';
 import { Db, DbOrTx } from '../../db/client';
-import { buyerTasks, inbounds, orderItems, purchaseRecords, shipmentItems, shipments, warehouses } from '../../db/schema';
+import { buyers, buyerTasks, customers, inbounds, orderItems, orders, purchaseRecords, shipmentItems, shipments, warehouses } from '../../db/schema';
 import { conflict, DomainError, notFound } from '../../domain/errors';
 import { assertTaskTransition } from '../../domain/status';
 import { logTask, recomputeLedger, setItemStatus } from '../workflow/workflow';
@@ -113,12 +113,47 @@ export class FulfillmentService {
 
   /** 待发货：已入库、质检通过、尚未发货 */
   async pendingShipment(warehouseCode?: string) {
-    const rows = await this.db.select({ inbound: inbounds, orderId: orderItems.orderId, description: orderItems.description, warehouse: warehouses.code })
+    const rows = await this.db.select({
+      inbound: inbounds, orderId: orderItems.orderId, orderNo: orders.orderNo, route: orders.route, customerName: customers.name,
+      description: orderItems.description, warehouse: warehouses.code,
+    })
       .from(inbounds)
       .innerJoin(purchaseRecords, eq(purchaseRecords.id, inbounds.purchaseRecordId))
       .innerJoin(orderItems, eq(orderItems.id, purchaseRecords.orderItemId))
+      .innerJoin(orders, eq(orders.id, orderItems.orderId))
+      .innerJoin(customers, eq(customers.id, orders.customerId))
       .innerJoin(warehouses, eq(warehouses.id, inbounds.warehouseId))
       .where(and(eq(inbounds.qcStatus, 'passed'), eq(orderItems.status, 'inbound'), warehouseCode ? eq(warehouses.code, warehouseCode) : undefined));
     return rows;
+  }
+
+  /** 待入库：凭证已核验、尚未入库 */
+  pendingInbound() {
+    return this.db.select({
+      purchaseRecordId: purchaseRecords.id, storeName: purchaseRecords.storeName, paidAmount: purchaseRecords.paidAmount,
+      purchasedAt: purchaseRecords.purchasedAt, orderItemId: orderItems.id, orderId: orderItems.orderId, orderNo: orders.orderNo,
+      description: orderItems.description, qty: orderItems.qty, taskNo: buyerTasks.taskNo, buyerName: buyers.name,
+    }).from(purchaseRecords)
+      .innerJoin(orderItems, eq(orderItems.id, purchaseRecords.orderItemId))
+      .innerJoin(orders, eq(orders.id, orderItems.orderId))
+      .leftJoin(buyerTasks, eq(buyerTasks.id, purchaseRecords.taskId))
+      .leftJoin(buyers, eq(buyers.id, buyerTasks.buyerId))
+      .leftJoin(inbounds, eq(inbounds.purchaseRecordId, purchaseRecords.id))
+      .where(and(eq(purchaseRecords.verified, true), isNull(inbounds.id), eq(orderItems.status, 'purchased')))
+      .orderBy(asc(purchaseRecords.purchasedAt));
+  }
+
+  /** 发货单列表；missingDocs = 缺出口许可书或运单号 */
+  listShipments(f: { missingDocs?: boolean }) {
+    return this.db.select({
+      ...getTableColumns(shipments),
+      itemCount: sql<number>`(select count(*)::int from shipment_items si where si.shipment_id = ${shipments.id})`,
+    }).from(shipments)
+      .where(f.missingDocs ? or(isNull(shipments.exportDeclarationNo), isNull(shipments.trackingNo)) : undefined)
+      .orderBy(desc(shipments.id)).limit(300);
+  }
+
+  listWarehouses() {
+    return this.db.select().from(warehouses).orderBy(asc(warehouses.id));
   }
 }

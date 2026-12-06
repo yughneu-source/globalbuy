@@ -1,0 +1,183 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { api, qs } from '../api';
+import { useAuth } from '../auth';
+import { CUSTOMER_TYPE, dt, ORDER_STATUS, SETTLEMENT_STATUS, yen } from '../format';
+import { Btn, Card, ErrorBox, Field, FormGrid, Input, KV, Modal, num, Page, Select, Stat, StatusTag, str, Table, Tag, useAction, useForm, useLoad } from '../ui';
+import { OrderRow } from './Orders';
+
+interface Customer {
+  id: number; type: string; level: string; name: string; companyName: string | null; phone: string | null; email: string | null; currency: string;
+  kycStatus: string; creditLimit: number; deposit: number; source: string | null; createdAt: string;
+}
+interface Address { id: number; country: string; recipient: string; phone: string; address: string; isDefault: boolean }
+const KYC: Record<string, [string, 'gray' | 'amber' | 'green']> = { none: ['未认证', 'gray'], pending: ['审核中', 'amber'], verified: ['已认证', 'green'] };
+
+export function Customers() {
+  const nav = useNavigate();
+  const { can } = useAuth();
+  const [type, setType] = useState('');
+  const [q, setQ] = useState('');
+  const { data, error, reload } = useLoad(() => api.get<Customer[]>(`/admin/customers${qs({ type })}`), [type]);
+  const [creating, setCreating] = useState(false);
+  const rows = data?.filter((c) => !q || [c.name, c.companyName, c.phone, c.email].some((s) => s?.toLowerCase().includes(q.toLowerCase())));
+  return (
+    <Page title="客户" sub="同行（批发，可授信）· 零售 · 海外 三类客户共用一个客户库"
+      actions={can('cs', 'wholesale_manager') && <Btn kind="primary" onClick={() => setCreating(true)}>+ 新增客户</Btn>}>
+      <Card>
+        <div className="filters" style={{ marginBottom: 12 }}>
+          <Select aria-label="类型" value={type} onChange={(e) => setType(e.target.value)} placeholder="全部类型" options={Object.entries(CUSTOMER_TYPE)} />
+          <Input type="search" placeholder="名称 / 公司 / 电话 / 邮箱" aria-label="搜索" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
+        </div>
+        <ErrorBox error={error} />
+        <Table<Customer>
+          rows={rows}
+          rowKey={(c) => c.id}
+          onRow={(c) => nav(`/customers/${c.id}`)}
+          cols={[
+            { title: '名称', render: (c) => <><b>{c.name}</b>{c.companyName && <span className="muted"> · {c.companyName}</span>}</> },
+            { title: '类型', render: (c) => CUSTOMER_TYPE[c.type] },
+            { title: '等级', render: (c) => c.level },
+            { title: '币种', render: (c) => c.currency },
+            { title: '授信额度', align: 'right', render: (c) => (c.creditLimit ? yen(c.creditLimit) : '—') },
+            { title: '实名', render: (c) => <Tag tone={KYC[c.kycStatus]?.[1]}>{KYC[c.kycStatus]?.[0] ?? c.kycStatus}</Tag> },
+            { title: '联系方式', render: (c) => c.phone ?? c.email ?? '—' },
+            { title: '来源', render: (c) => c.source ?? '—' },
+          ]}
+        />
+      </Card>
+      <CustomerForm open={creating} onClose={() => setCreating(false)} onDone={(id) => { setCreating(false); reload(); if (id) nav(`/customers/${id}`); }} />
+    </Page>
+  );
+}
+
+function CustomerForm({ open, customer, onClose, onDone }: { open: boolean; customer?: Customer; onClose(): void; onDone(id?: number): void }) {
+  const { can } = useAuth();
+  const c = customer;
+  const f = useForm({
+    type: c?.type ?? 'wholesale', name: c?.name ?? '', companyName: c?.companyName ?? '', level: c?.level ?? '', phone: c?.phone ?? '',
+    email: c?.email ?? '', currency: c?.currency ?? 'JPY', creditLimit: c ? String(c.creditLimit) : '', deposit: c ? String(c.deposit) : '',
+    source: c?.source ?? '', kycStatus: c?.kycStatus ?? 'none',
+  });
+  const { run, busy } = useAction();
+  const creditEditor = can('wholesale_manager', 'finance');
+  const submit = async () => {
+    const body: Record<string, unknown> = {
+      name: f.v.name.trim(), companyName: str(f.v.companyName), level: str(f.v.level), phone: str(f.v.phone), email: str(f.v.email),
+      currency: f.v.currency, source: str(f.v.source),
+    };
+    if (creditEditor) { body.creditLimit = num(f.v.creditLimit); body.deposit = num(f.v.deposit); }
+    if (c) body.kycStatus = f.v.kycStatus; else body.type = f.v.type;
+    // 只提交改过的授信字段，避免客服保存资料时被拒
+    if (c && body.creditLimit === c.creditLimit) delete body.creditLimit;
+    if (c && body.deposit === c.deposit) delete body.deposit;
+    const r = await run(() => (c ? api.patch<Customer>(`/admin/customers/${c.id}`, body) : api.post<Customer>('/admin/customers', body)), '已保存');
+    if (r) onDone(r.id);
+  };
+  return (
+    <Modal title={c ? '编辑客户' : '新增客户'} open={open} onClose={onClose} width={680} footer={<><Btn onClick={onClose}>取消</Btn><Btn kind="primary" disabled={busy || !f.v.name.trim()} onClick={submit}>保存</Btn></>}>
+      <FormGrid>
+        {!c && <Field label="类型"><Select {...f.bind('type')} options={Object.entries(CUSTOMER_TYPE)} /></Field>}
+        <Field label="名称"><Input {...f.bind('name')} /></Field>
+        <Field label="公司名"><Input {...f.bind('companyName')} /></Field>
+        <Field label="等级" hint="对应报价规则里的客户等级"><Input {...f.bind('level')} placeholder="normal" /></Field>
+        <Field label="电话"><Input {...f.bind('phone')} /></Field>
+        <Field label="邮箱"><Input type="email" {...f.bind('email')} /></Field>
+        <Field label="报价币种"><Select {...f.bind('currency')} options={['JPY', 'CNY', 'USD', 'HKD'].map((x) => [x, x])} /></Field>
+        <Field label="来源"><Input {...f.bind('source')} placeholder="如 微信转介绍" /></Field>
+        {c && <Field label="实名认证"><Select {...f.bind('kycStatus')} options={Object.entries(KYC).map(([k, [l]]) => [k, l])} /></Field>}
+        {creditEditor && <Field label="授信额度（日元）"><Input type="number" min={0} {...f.bind('creditLimit')} /></Field>}
+        {creditEditor && <Field label="保证金（日元）"><Input type="number" min={0} {...f.bind('deposit')} /></Field>}
+      </FormGrid>
+      {!creditEditor && <p className="muted" style={{ margin: 0 }}>授信额度和保证金由批发客户经理或财务设置。</p>}
+    </Modal>
+  );
+}
+
+export function CustomerDetail() {
+  const id = Number(useParams().id);
+  const nav = useNavigate();
+  const { can } = useAuth();
+  const { data: c, error, reload } = useLoad(() => api.get<Customer & { addresses: Address[] }>(`/admin/customers/${id}`), [id]);
+  const { data: credit, reload: reloadCredit } = useLoad(() => api.get<{ creditLimit: number; used: number; available: number }>(`/admin/customers/${id}/credit`), [id]);
+  const { data: orders } = useLoad(() => api.get<OrderRow[]>(`/admin/orders?customerId=${id}`), [id]);
+  const { data: statements } = useLoad(() => (can('finance', 'wholesale_manager') ? api.get<{ id: number; settlementNo: string; periodFrom: string; periodTo: string; amount: number; outstanding: number; status: string }[]>(`/admin/settlements?kind=wholesale_statement&customerId=${id}`) : Promise.resolve([])), [id]);
+  const [modal, setModal] = useState<null | 'edit' | 'address'>(null);
+  if (error) return <Page title="客户"><ErrorBox error={error} /></Page>;
+  if (!c) return <Page title="客户">加载中…</Page>;
+  return (
+    <Page crumbs={[{ to: '/customers', label: '客户' }]} title={<>{c.name} <Tag tone="blue">{CUSTOMER_TYPE[c.type]}</Tag></>}
+      sub={[c.companyName, c.phone, c.email, `创建于 ${dt(c.createdAt)}`].filter(Boolean).join(' · ')}
+      actions={<>
+        {can('cs', 'wholesale_manager', 'finance') && <Btn onClick={() => setModal('edit')}>编辑</Btn>}
+        {can('cs', 'wholesale_manager') && <Btn onClick={() => setModal('address')}>+ 收货地址</Btn>}
+        {can('cs', 'wholesale_manager') && <Btn kind="primary" onClick={() => nav('/orders/new')}>新建订单</Btn>}
+      </>}>
+      {c.creditLimit > 0 && credit && (
+        <section className="stats">
+          <Stat label="保证金" value={yen(c.deposit)} />
+          <Stat label="授信额度" value={yen(credit.creditLimit)} />
+          <Stat label="已占用" value={yen(credit.used)} tone="amber" sub="授信订单未付清的商品款（邮费不占用）" />
+          <Stat label="可用额度" value={yen(credit.available)} tone={credit.available > 0 ? 'green' : 'red'} />
+        </section>
+      )}
+      <div className="cols">
+        <Card className="grow2" title="资料">
+          <KV cols={3} items={[['等级', c.level], ['报价币种', c.currency], ['实名', KYC[c.kycStatus]?.[0] ?? c.kycStatus], ['来源', c.source ?? '—']]} />
+        </Card>
+        <Card className="grow2" title="收货地址">
+          <Table rows={c.addresses} rowKey={(a) => a.id} empty="暂无" cols={[
+            { title: '国家', render: (a) => a.country },
+            { title: '收件人', render: (a) => <>{a.recipient}{a.isDefault && <> <Tag tone="blue">默认</Tag></>}</> },
+            { title: '电话', render: (a) => a.phone },
+            { title: '地址', render: (a) => <span style={{ whiteSpace: 'normal' }}>{a.address}</span> },
+          ]} />
+        </Card>
+      </div>
+      <Card title="订单">
+        <Table<OrderRow> rows={orders} rowKey={(o) => o.id} onRow={(o) => nav(`/orders/${o.id}`)} empty="暂无订单" cols={[
+          { title: '订单号', render: (o) => o.orderNo },
+          { title: '状态', render: (o) => <StatusTag map={ORDER_STATUS} value={o.status} /> },
+          { title: '商品', render: (o) => <>{o.firstItem}{o.itemCount > 1 && <span className="muted"> 等 {o.itemCount} 件</span>}</> },
+          { title: '金额', align: 'right', render: (o) => yen(o.goodsAmount) },
+          { title: '已收', align: 'right', render: (o) => yen(o.paidJpy) },
+          { title: '下单时间', render: (o) => dt(o.createdAt) },
+        ]} />
+      </Card>
+      {!!statements?.length && (
+        <Card title="对账单">
+          <Table rows={statements} rowKey={(s) => s.id} onRow={(s) => nav(`/settlements/${s.id}`)} cols={[
+            { title: '单号', render: (s) => s.settlementNo },
+            { title: '期间', render: (s) => `${s.periodFrom} ~ ${s.periodTo}` },
+            { title: '状态', render: (s) => <StatusTag map={SETTLEMENT_STATUS} value={s.status} /> },
+            { title: '应收', align: 'right', render: (s) => yen(s.amount) },
+            { title: '未收', align: 'right', render: (s) => yen(s.outstanding) },
+          ]} />
+        </Card>
+      )}
+      <p className="muted"><Link to="/customers">← 返回客户列表</Link></p>
+      <CustomerForm key={`${c.id}-${modal}`} open={modal === 'edit'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); reloadCredit(); }} />
+      <AddressModal open={modal === 'address'} customerId={c.id} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
+    </Page>
+  );
+}
+
+function AddressModal({ open, customerId, onClose, onDone }: { open: boolean; customerId: number; onClose(): void; onDone(): void }) {
+  const f = useForm({ country: 'CN', recipient: '', phone: '', address: '', isDefault: false as boolean });
+  const { run, busy } = useAction();
+  const submit = async () => {
+    const r = await run(() => api.post(`/admin/customers/${customerId}/addresses`, { ...f.v, country: f.v.country.toUpperCase() }), '地址已添加');
+    if (r) { f.reset(); onDone(); }
+  };
+  return (
+    <Modal title="新增收货地址" open={open} onClose={onClose} footer={<><Btn onClick={onClose}>取消</Btn><Btn kind="primary" disabled={busy || !f.v.recipient || !f.v.phone || !f.v.address} onClick={submit}>保存</Btn></>}>
+      <FormGrid>
+        <Field label="国家 / 地区"><Select {...f.bind('country')} options={[['CN', '中国大陆'], ['HK', '香港'], ['TW', '台湾'], ['US', '美国'], ['SG', '新加坡'], ['JP', '日本']]} /></Field>
+        <Field label="收件人"><Input {...f.bind('recipient')} /></Field>
+        <Field label="电话"><Input {...f.bind('phone')} /></Field>
+        <Field label="默认地址"><label className="check"><input type="checkbox" {...f.check('isDefault')} />设为默认</label></Field>
+        <Field label="地址" wide><Input {...f.bind('address')} /></Field>
+      </FormGrid>
+    </Modal>
+  );
+}

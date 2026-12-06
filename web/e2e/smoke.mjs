@@ -1,0 +1,230 @@
+/**
+ * 后台冒烟测试：先通过接口造一批演示数据，再用浏览器打开每个页面并走几条主要操作。
+ *
+ * 需要一个**新建的空库**上跑着的后端（SMS_DEV_ECHO=1，用于买手验证码）和前端（vite preview / dev）：
+ *   BASE_URL=http://localhost:4173 ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=... node e2e/smoke.mjs
+ * SHOTS=目录  时保存每个页面的截图。
+ */
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+// 用环境里已装好的 Playwright（require 能找到全局安装；项目里装了也一样能用）
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const BASE = process.env.BASE_URL ?? 'http://localhost:4173';
+const EMAIL = process.env.ADMIN_EMAIL ?? 'admin@example.com';
+const PASSWORD = process.env.ADMIN_PASSWORD;
+const SHOTS = process.env.SHOTS;
+if (!PASSWORD) throw new Error('需要 ADMIN_PASSWORD');
+
+// ---------- 接口造数 ----------
+async function call(method, path, token, body) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => undefined);
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${JSON.stringify(data)}`);
+  return data;
+}
+const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+
+async function seedDemo() {
+  const root = (await call('POST', '/auth/admin/login', null, { email: EMAIL, password: PASSWORD })).token;
+  const T = (m, p, b) => call(m, p, root, b);
+  const brands = await T('GET', '/admin/brands');
+  const brand = (en) => brands.find((b) => b.nameEn === en).id;
+  const [dior, cartier, hermes, prada] = ['Dior', 'Cartier', 'Hermès', 'Prada'].map((n) => brands.find((b) => b.nameEn.startsWith(n.slice(0, 5)))?.id ?? brand(n));
+
+  for (const [role, name] of [['cs', '客服 A'], ['purchase_lead', '采购主管 B'], ['warehouse', '仓库 C'], ['finance', '财务 D'], ['wholesale_manager', '批发经理 E'], ['merchandiser', '商品专员 F']]) {
+    await T('POST', '/admin/users', { name, email: `${role}@example.com`, role, password: 'Staffpass123' });
+  }
+  await T('POST', '/admin/fx-rates', { currency: 'CNY', jpyPerUnit: 21.5, markup: 0.01 });
+  await T('POST', '/admin/price-rules', { brandId: dior, customerType: 'retail', priceFactor: 1.15 });
+  await T('POST', '/admin/price-rules', { brandId: dior, customerType: 'wholesale', priceFactor: 0.9, minMargin: 0 });
+  await T('POST', '/admin/price-rules', { brandId: hermes, customerType: 'wholesale', priceFactor: 1.0 });
+  const isetan = await T('POST', '/admin/channels', { name: '伊势丹 新宿店', kind: 'department_store', city: '东京', conditions: '外商卡 5%' });
+  const takashimaya = await T('POST', '/admin/channels', { name: '高岛屋 日本桥店', kind: 'department_store', city: '东京' });
+  await T('POST', `/admin/channels/${isetan.id}/discounts`, { brandId: dior, discountRate: 0.05 });
+  await T('POST', `/admin/channels/${takashimaya.id}/discounts`, { brandId: cartier, discountRate: 0.08 });
+  await T('POST', `/admin/channels/${takashimaya.id}/discounts`, { brandId: hermes, discountRate: 0.03 });
+
+  const sku = async (brandId, name, listPrice, extra = {}) => (await T('POST', '/admin/products', { brandId, name, skus: [{ listPrice, color: extra.color }], ...extra.p })).skus[0].id;
+  const tote = await sku(dior, 'Book Tote 中号', 500_000, { color: 'Oblique' });
+  const love = await sku(cartier, 'LOVE 手镯', 1_000_000, { color: '黄金 · 17' });
+  const picotin = await sku(hermes, 'Picotin 18', 462_000, { color: '金扣', p: { procurement: 'C', scarcity: 2 } });
+  const reEdition = await sku(prada, 'Re-Edition 2005', 280_000);
+
+  const shop = await T('POST', '/admin/customers', { type: 'wholesale', name: '上海某买手店', currency: 'JPY', creditLimit: 20_000_000, deposit: 3_000_000 });
+  const retail = await T('POST', '/admin/customers', { type: 'retail', name: '王女士', currency: 'CNY', phone: '138-0000-0000' });
+
+  const b1 = await T('POST', '/admin/buyers', { name: '佐藤', phone: '090-1000-0001', city: '东京', areas: ['新宿'], level: 'regular', perOrderLimit: 2_000_000 });
+  await T('POST', '/admin/buyers', { name: '陈静', phone: '090-1000-0002', city: '东京', areas: ['银座'], level: 'senior', perOrderLimit: 2_000_000, brandIds: [hermes, cartier] });
+  await T('POST', '/admin/buyers', { name: '山田', phone: '090-1000-0003', city: '东京', level: 'senior', perOrderLimit: 2_000_000 });
+  const code = await call('POST', '/auth/buyer/code', null, { phone: '090-1000-0001' });
+  const buyer = (await call('POST', '/auth/buyer/login', null, { phone: '090-1000-0001', code: code.devCode })).token;
+
+  // 1) 同行授信单：采购 → 核验 → 入库 → 发货（缺出口许可书）
+  const o1 = await T('POST', '/admin/orders', { customerId: shop.id, payMode: 'credit', route: 'hk_transit', items: [{ skuId: love }, { skuId: tote }] });
+  await T('POST', `/admin/orders/${o1.id}/confirm-credit`);
+  const ibs = [];
+  for (const task of (await T('GET', `/admin/orders/${o1.id}`)).tasks) {
+    await call('POST', `/buyer/tasks/${task.id}/grab`, buyer, {});
+    await call('POST', `/buyer/tasks/${task.id}/arrive`, buyer, {});
+    const paid = Math.round(task.budget * 0.95);
+    const rec = await call('POST', `/buyer/tasks/${task.id}/receipt`, buyer, { storeName: task.channelName ?? '百货店', paidAmount: paid, consumptionTax: Math.round(paid * 10 / 110), invoiceRegNo: 'T1234567890123' });
+    await T('POST', `/admin/purchase-records/${rec.id}/verify`, { approve: true });
+    ibs.push((await T('POST', '/admin/inbounds', { purchaseRecordId: rec.id, warehouseCode: 'JP-TYO', photos: ['qc-1.jpg', 'qc-2.jpg'] })).id);
+  }
+  await T('PATCH', `/admin/orders/${o1.id}/shipping-fee`, { shippingFee: 18_000 });
+  await T('POST', '/admin/shipments', { inboundIds: ibs, route: 'hk_transit', warehouseCode: 'JP-TYO', carrier: 'DHL', trackingNo: 'DHL123456' });
+
+  // 2) 同行授信单：已派单待抢 + 一件已上传小票待核验（税额不符）
+  const o2 = await T('POST', '/admin/orders', { customerId: shop.id, payMode: 'credit', items: [{ skuId: tote }, { skuId: love }] });
+  await T('POST', `/admin/orders/${o2.id}/confirm-credit`);
+  const t2 = (await T('GET', `/admin/orders/${o2.id}`)).tasks.find((t) => t.budget > 900_000);
+  await call('POST', `/buyer/tasks/${t2.id}/grab`, buyer, {});
+  await call('POST', `/buyer/tasks/${t2.id}/arrive`, buyer, {});
+  await call('POST', `/buyer/tasks/${t2.id}/receipt`, buyer, { storeName: '高岛屋 日本桥店', paidAmount: 932_000, consumptionTax: 80_000, invoiceRegNo: 'T1234567890123' });
+
+  // 3) C 类配货单：待定向派单
+  const o3 = await T('POST', '/admin/orders', { customerId: shop.id, payMode: 'credit', items: [{ skuId: picotin }] });
+  await T('POST', `/admin/orders/${o3.id}/confirm-credit`);
+
+  // 4) 零售人民币单：利润低于下限（Prada 无折扣渠道，手工价偏低）→ 待审核
+  await T('POST', '/admin/price-rules', { brandId: prada, customerType: 'retail', priceFactor: 1.0, minMargin: 0.08 });
+  await T('POST', '/admin/orders', { customerId: retail.id, items: [{ skuId: reEdition }] });
+
+  // 5) 需求单
+  await T('POST', '/admin/demands', { customerId: retail.id, brandId: dior, description: '客户发图：Lady Dior 中号 黑色 金扣', images: ['wx-0601.jpg'], maxPrice: 700_000 });
+  return { buyerId: b1.id };
+}
+
+// ---------- 浏览器 ----------
+const PAGES = [
+  ['/', '工作台'], ['/orders', '订单'], ['/orders/new', '新建订单'], ['/orders/1', '-2'], ['/demands', '需求单'], ['/demands/1', 'D-'],
+  ['/dispatch', '派单看板'], ['/receipts', '凭证核验'], ['/warehouse?tab=inbound', '仓库'], ['/warehouse?tab=ship', '仓库'],
+  ['/warehouse?tab=shipments', '仓库'], ['/tax', '退税台账'], ['/settlements', '结算'], ['/brands', '商品'], ['/brands/1', ''],
+  ['/price-rules', '报价规则'], ['/channels', '采购渠道'], ['/customers', '客户'], ['/customers/1', '上海某买手店'], ['/buyers', '买手'],
+  ['/users', '员工账号'], ['/account', '修改密码'],
+];
+
+let failures = 0;
+/** 等待元素出现指定文字（页面数据异步刷新） */
+const waitText = (sel, text) => page.locator(sel, { hasText: text }).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) failures++; };
+
+await seedDemo();
+console.log('演示数据已创建');
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+page.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
+page.on('response', (r) => r.url().includes('/api/') && r.status() >= 500 && errors.push(`${r.status()} ${r.url()}`));
+
+const login = async (email, password) => {
+  await page.goto(BASE);
+  await page.getByLabel('邮箱').fill(email);
+  await page.getByLabel('密码').fill(password);
+  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('heading', { name: '工作台' }).waitFor();
+};
+await login(EMAIL, PASSWORD);
+check(true, '超级管理员登录');
+
+for (const [path, text] of PAGES) {
+  errors.length = 0;
+  await page.goto(`${BASE}${path}`);
+  await page.waitForLoadState('networkidle');
+  const h1 = await page.locator('h1').first().textContent();
+  const errBox = await page.locator('.alert-err').count();
+  check(h1?.includes(text) && errBox === 0 && errors.length === 0, `${path} 「${h1?.trim()}」${errBox ? ' 页面报错' : ''}${errors.length ? ` ${errors.join(' | ')}` : ''}`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${path.replace(/[/?=&]+/g, '_') || 'home'}.png`, fullPage: true });
+}
+
+// 工作台数字
+await page.goto(BASE);
+await page.waitForLoadState('networkidle');
+check(await page.getByText('C 类待定向').count() > 0, '工作台"需要马上处理"有 C 类待定向');
+check(await page.getByText('利润低于下限').count() > 0, '工作台有利润待审核');
+check(await page.getByText('缺出口单据').count() > 0, '工作台有缺出口单据');
+
+// 派单看板：给 C 类任务定向派单（推荐有爱马仕关系的陈静）
+await page.goto(`${BASE}/dispatch`);
+await page.locator('.tcard', { hasText: 'Picotin' }).click();
+const first = page.locator('.cand').first();
+await first.waitFor();
+check((await first.textContent()).includes('陈静'), '定向派单首位推荐有品牌关系的资深买手');
+await first.getByRole('button', { name: '派单' }).click();
+await page.getByText('已派给 陈静').waitFor();
+check(true, '定向派单成功');
+
+// 凭证核验：税额不符的凭证可以驳回
+await page.goto(`${BASE}/receipts`);
+await page.getByText('税额不符').first().waitFor();
+await page.getByRole('button', { name: '驳回' }).first().click();
+await page.getByRole('dialog').locator('textarea').fill('税额与小票不符，请重新拍照上传');
+await page.getByRole('dialog').getByRole('button', { name: '确定' }).click();
+await page.getByText('已驳回').waitFor();
+check(true, '凭证驳回');
+
+// 新建订单：选客户 + 品牌 + 款式 → 自动试算 → 提交
+await page.goto(`${BASE}/orders/new`);
+await page.getByLabel('客户').selectOption({ label: '上海某买手店（同行 · 授信）' });
+await page.getByLabel('品牌').first().selectOption({ label: '迪奥 Dior' });
+await page.getByLabel('款式').first().selectOption({ label: 'Book Tote 中号' });
+await page.getByText('客户单价').waitFor();
+check((await page.locator('main').textContent()).includes('¥450,000'), '试算：Dior 同行 9 折 = ¥450,000');
+await page.getByRole('button', { name: /提交/ }).click();
+await page.waitForURL(/\/orders\/\d+$/);
+check(await waitText('h1', '待付款'), '提交后进入订单详情（待付款）');
+await page.getByRole('button', { name: '授信确认' }).click();
+await page.getByText('已确认授信，开始采购').waitFor();
+check(true, '订单详情：授信确认');
+
+// 物流：补录出口许可书 → 退税台账可申报
+await page.goto(`${BASE}/warehouse?tab=shipments`);
+await page.getByRole('button', { name: '补录' }).first().click();
+await page.getByRole('dialog').getByLabel('出口许可书编号').fill('EXP-2026-0001');
+await page.getByRole('dialog').getByRole('button', { name: '保存' }).click();
+await page.getByText('已保存，退税台账已更新').waitFor();
+await page.goto(`${BASE}/tax`);
+await page.waitForLoadState('networkidle');
+check((await page.locator('.stat').first().textContent()).match(/¥[1-9]/) !== null, '补录后退税台账出现可申报金额');
+
+// 结算：生成同行对账单 → 财务确认 → 部分收款
+await page.goto(`${BASE}/settlements`);
+await page.getByRole('tab', { name: '同行对账单' }).click();
+await page.getByRole('button', { name: '生成同行对账单' }).click();
+await page.getByRole('dialog').getByRole('button', { name: '生成草稿' }).click();
+await page.getByText(/已生成 1 张草稿/).waitFor();
+await page.locator('tbody tr').first().click();
+await page.getByRole('button', { name: '财务确认' }).click();
+await page.getByText('已确认').first().waitFor();
+await page.getByRole('button', { name: '登记收款' }).click();
+await page.getByRole('dialog').getByLabel('金额（日元）').fill('500000');
+await page.getByRole('dialog').getByRole('button', { name: '确定' }).click();
+await page.getByText('收款已登记，已按订单冲账').waitFor();
+check(await waitText('h1', '部分付款'), '对账单部分收款后状态为"部分付款"');
+
+// 角色：仓库只能看到仓库相关菜单，直接打开退税台账提示无权限
+await page.getByRole('button', { name: '退出登录' }).click();
+await login('warehouse@example.com', 'Staffpass123');
+const menu = await page.locator('.nav').textContent();
+check(menu.includes('仓库') && !menu.includes('退税台账') && !menu.includes('员工账号'), `仓库角色菜单：${menu}`);
+await page.goto(`${BASE}/tax`);
+check(await waitText('.alert', '没有权限'), '仓库打开退税台账提示无权限');
+
+// 手机宽度：侧栏折到上方
+await page.setViewportSize({ width: 390, height: 844 });
+await page.goto(BASE);
+await page.getByRole('button', { name: '菜单' }).click();
+check(await page.locator('.nav a').first().isVisible(), '手机宽度：菜单可展开');
+if (SHOTS) await page.screenshot({ path: `${SHOTS}/mobile.png` });
+
+await browser.close();
+console.log(failures ? `\n${failures} 项失败` : '\n全部通过');
+process.exit(failures ? 1 : 0);

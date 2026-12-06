@@ -23,8 +23,12 @@ const shipmentPatch = z.object({
 export class FulfillmentController {
   constructor(private readonly svc: FulfillmentService) {}
 
+  /** 仓库列表：所有员工可看 */
+  @Roles() @Get('warehouses') warehouses() { return this.svc.listWarehouses(); }
   @Post('inbounds') receive(@Body(new ZodPipe(inboundSchema)) b: z.infer<typeof inboundSchema>) { return this.svc.receive(b); }
   @Get('inbounds/pending-shipment') pending(@Query('warehouse') w?: string) { return this.svc.pendingShipment(w); }
+  @Get('purchase-records/pending-inbound') pendingInbound() { return this.svc.pendingInbound(); }
+  @Roles('warehouse', 'finance') @Get('shipments') list(@Query('missingDocs') m?: string) { return this.svc.listShipments({ missingDocs: m === '1' }); }
   @Post('shipments') ship(@Body(new ZodPipe(shipmentSchema)) b: z.infer<typeof shipmentSchema>) { return this.svc.ship(b); }
   @Get('shipments/:id') get(@Param('id', idParam) id: number) { return this.svc.getShipment(id); }
   @Roles('warehouse', 'finance') @Patch('shipments/:id') update(@Param('id', idParam) id: number, @Body(new ZodPipe(shipmentPatch)) b: z.infer<typeof shipmentPatch>) {

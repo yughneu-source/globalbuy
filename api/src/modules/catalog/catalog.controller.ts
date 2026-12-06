@@ -83,6 +83,7 @@ export class CatalogController {
   }
 
   @Roles('merchandiser') @Post('fx-rates') addFx(@Body(new ZodPipe(fxSchema)) r: z.infer<typeof fxSchema>) { return this.catalog.addFxRate(r); }
+  @Get('fx-rates') listFx() { return this.catalog.listFx(); }
   @Get('fx-rates/:currency') latestFx(@Param('currency') c: string) { return this.catalog.latestFx(c.toUpperCase()); }
 
   /** 报价试算：不建单，只返回报价和预估利润 */

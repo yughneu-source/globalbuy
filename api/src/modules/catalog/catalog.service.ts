@@ -150,6 +150,11 @@ export class CatalogService {
     return row;
   }
 
+  /** 每个币种的最新汇率 */
+  listFx() {
+    return this.db.selectDistinctOn([fxRates.currency]).from(fxRates).orderBy(fxRates.currency, desc(fxRates.effectiveAt));
+  }
+
   async latestFx(currency: string, db: DbOrTx = this.db) {
     if (currency === 'JPY') return null;
     const [row] = await db.select().from(fxRates).where(eq(fxRates.currency, currency)).orderBy(desc(fxRates.effectiveAt)).limit(1);

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { DB } from '../../common/db.module';
 import { contextUser } from '../../common/request-context';
@@ -109,7 +109,10 @@ export class SettlementsService {
   // ---------- 查询 ----------
 
   list(f: { kind?: Kind; status?: Status; buyerId?: number; customerId?: number }) {
-    return this.db.select().from(settlements).where(and(
+    return this.db.select({
+      ...getTableColumns(settlements), partyName: sql<string | null>`coalesce(${buyers.name}, ${customers.name})`,
+      outstanding: sql<number>`(${settlements.amount} - ${settlements.paidAmount})::bigint`.mapWith(Number),
+    }).from(settlements).leftJoin(buyers, eq(buyers.id, settlements.buyerId)).leftJoin(customers, eq(customers.id, settlements.customerId)).where(and(
       f.kind ? eq(settlements.kind, f.kind) : undefined, f.status ? eq(settlements.status, f.status) : undefined,
       f.buyerId ? eq(settlements.buyerId, f.buyerId) : undefined, f.customerId ? eq(settlements.customerId, f.customerId) : undefined,
     )).orderBy(desc(settlements.id)).limit(500);

@@ -7,7 +7,7 @@ import { DB } from '../../common/db.module';
 import { businessNo, tempNo, todayJst } from '../../common/util';
 import { Db, DbOrTx } from '../../db/client';
 import {
-  buyers, buyerTasks, orderItems, purchaseChannels, purchaseRecords, taxLedger,
+  brands, buyers, buyerTasks, orderItems, purchaseChannels, purchaseRecords, taxLedger,
 } from '../../db/schema';
 import { conflict, DomainError, notFound } from '../../domain/errors';
 import { bestChannel } from '../../domain/pricing';
@@ -17,6 +17,8 @@ import { CatalogService } from '../catalog/catalog.service';
 import { logTask, recomputeLedger, refreshOrderStatus, setItemStatus } from '../workflow/workflow';
 
 type Task = typeof buyerTasks.$inferSelect;
+/** 近 30 天同一门店同一品牌购买次数达到此值的买手不再推荐 */
+const FREQUENT_STORE_PURCHASES = 3;
 type Actor = { type: 'admin' | 'buyer' | 'system'; id?: number };
 
 export interface ReceiptInput {
@@ -81,13 +83,68 @@ export class DispatchService {
 
   // ---------- 查询 ----------
 
+  /** 后台任务列表：比买手端多了买手、订单、品牌、凭证标记 */
   listTasks(f: { status?: TaskStatus; buyerId?: number; mode?: 'grab' | 'assign' | 'directed' }) {
     const conds = [
       f.status ? eq(buyerTasks.status, f.status) : undefined,
       f.buyerId ? eq(buyerTasks.buyerId, f.buyerId) : undefined,
       f.mode ? eq(buyerTasks.mode, f.mode) : undefined,
     ].filter(Boolean);
-    return this.taskView().where(and(...conds)).orderBy(desc(buyerTasks.id)).limit(500);
+    return this.db.select({
+      id: buyerTasks.id, taskNo: buyerTasks.taskNo, status: buyerTasks.status, mode: buyerTasks.mode,
+      buyerId: buyerTasks.buyerId, buyerName: buyers.name, budget: buyerTasks.budget, commission: buyerTasks.commission,
+      deadline: buyerTasks.deadline, acceptedAt: buyerTasks.acceptedAt, arrivedAt: buyerTasks.arrivedAt, failReason: buyerTasks.failReason,
+      orderItemId: buyerTasks.orderItemId, orderId: orderItems.orderId, description: orderItems.description, qty: orderItems.qty,
+      listPrice: orderItems.listPrice, brandId: orderItems.brandId, brandName: brands.nameZh, procurement: orderItems.procurement,
+      channelId: buyerTasks.channelId, channelName: purchaseChannels.name, channelCity: purchaseChannels.city, createdAt: buyerTasks.createdAt,
+      overdue: sql<boolean>`${buyerTasks.status} in ('accepted','arrived') and ${buyerTasks.deadline} < now()`,
+      receiptFlags: sql<string[] | null>`(select pr.flags from purchase_records pr where pr.task_id = ${buyerTasks.id} order by pr.id desc limit 1)`,
+    }).from(buyerTasks)
+      .innerJoin(orderItems, eq(orderItems.id, buyerTasks.orderItemId))
+      .innerJoin(brands, eq(brands.id, orderItems.brandId))
+      .leftJoin(buyers, eq(buyers.id, buyerTasks.buyerId))
+      .leftJoin(purchaseChannels, eq(purchaseChannels.id, buyerTasks.channelId))
+      .where(and(...conds)).orderBy(desc(buyerTasks.id)).limit(500);
+  }
+
+  /**
+   * 指派候选买手：在岗、额度够（定向任务只要资深），
+   * 有该品牌关系的优先；近 30 天在同一门店买过该品牌 3 次及以上的排除（避免账户被品牌限购）。
+   */
+  async candidates(taskId: number) {
+    const t = await this.getTask(taskId);
+    const [item] = await this.db.select().from(orderItems).where(eq(orderItems.id, t.orderItemId));
+    const [channel] = t.channelId ? await this.db.select().from(purchaseChannels).where(eq(purchaseChannels.id, t.channelId)) : [];
+    const list = await this.db.select().from(buyers).where(and(
+      eq(buyers.status, 'active'), sql`${buyers.perOrderLimit} >= ${t.budget}`,
+      t.mode === 'directed' ? eq(buyers.level, 'senior') : undefined,
+    ));
+    if (!list.length) return [];
+    const ids = list.map((b) => b.id);
+    const stats = await this.db.select({
+      buyerId: buyerTasks.buyerId,
+      done: sql<number>`count(*) filter (where ${buyerTasks.status} in ('verified','delivered'))::int`,
+      lost: sql<number>`count(*) filter (where ${buyerTasks.status} in ('failed','timeout'))::int`,
+      active: sql<number>`count(*) filter (where ${buyerTasks.status} in ('accepted','arrived','paid_unverified'))::int`,
+      recentSame: t.channelId
+        ? sql<number>`count(*) filter (where ${buyerTasks.channelId} = ${t.channelId} and ${orderItems.brandId} = ${item.brandId}
+            and ${buyerTasks.status} in ('paid_unverified','verified','delivered') and ${buyerTasks.acceptedAt} > now() - interval '30 days')::int`
+        : sql<number>`0`,
+    }).from(buyerTasks).innerJoin(orderItems, eq(orderItems.id, buyerTasks.orderItemId))
+      .where(inArray(buyerTasks.buyerId, ids)).groupBy(buyerTasks.buyerId);
+    const by = new Map(stats.map((r) => [r.buyerId, r]));
+    return list.map((b) => {
+      const st = by.get(b.id);
+      const finished = (st?.done ?? 0) + (st?.lost ?? 0);
+      const recentSame = st?.recentSame ?? 0;
+      return {
+        id: b.id, name: b.name, level: b.level, city: b.city, areas: b.areas, perOrderLimit: b.perOrderLimit, creditScore: b.creditScore,
+        brandRelation: b.brandIds.includes(item.brandId), sameCity: !!channel?.city && b.city === channel.city,
+        successRate: finished ? Math.round(((st?.done ?? 0) / finished) * 100) / 100 : null,
+        activeTasks: st?.active ?? 0, recentSameStore: recentSame, excluded: recentSame >= FREQUENT_STORE_PURCHASES,
+      };
+    }).sort((a, b) => Number(a.excluded) - Number(b.excluded) || Number(b.brandRelation) - Number(a.brandRelation)
+      || (b.successRate ?? 0) - (a.successRate ?? 0) || b.creditScore - a.creditScore);
   }
 
   async getTask(id: number, db: DbOrTx = this.db): Promise<Task> {

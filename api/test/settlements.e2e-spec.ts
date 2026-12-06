@@ -207,3 +207,60 @@ describe('买手佣金结算 与 同行对账单', () => {
     expect(await t.call('post', '/admin/settlements/wholesale-statements/generate', tok.finance, { from: today(), to: today() })).toEqual([]);
   });
 });
+
+describe('后台界面用到的查询接口', () => {
+  it('工作台：所有员工可看，数字与当前数据一致', async () => {
+    const d = await t.call('get', '/admin/dashboard', tok.warehouse);
+    expect(d.todayOrders.wholesale).toBe(d.todayOrders.total);
+    expect(d.todayOrders.total).toBeGreaterThanOrEqual(3);
+    expect(d.inbound).toEqual({ pending: 0, today: 2 });
+    expect(d.tax.ready).toBeGreaterThan(0);
+    expect(d.procurementToday.B).toBeGreaterThan(0);
+    expect(Array.isArray(d.actions)).toBe(true);
+  });
+
+  it('订单列表带客户名和首件商品；可按单号 / 客户搜索；详情带退税单据链', async () => {
+    const list = await t.call('get', '/admin/orders?q=买手店', tok.cs);
+    const o1 = list.find((o: { id: number }) => o.id === c.order1);
+    expect(o1).toMatchObject({ customerName: '上海某买手店', customerType: 'wholesale', itemCount: 1, firstItem: expect.stringContaining('迪奥托特包') });
+    expect(await t.call('get', '/admin/orders?q=不存在的客户', tok.cs)).toEqual([]);
+    const d = await t.call('get', `/admin/orders/${c.order2}`, tok.cs);
+    expect(d.customer.name).toBe('上海某买手店');
+    expect(d.tasks[0]).toMatchObject({ buyerName: '买手甲', channelName: null });
+    expect(d.taxChain[0]).toMatchObject({ verified: true, ledgerStatus: 'ready', exportDeclarationNo: 'EXP1', trackingNo: 'DHL1' });
+  });
+
+  it('任务列表带买手和品牌；候选买手：定向任务只推荐资深，同店频繁购买的排除', async () => {
+    const tasks = await t.call('get', '/admin/tasks?status=delivered', tok.purchase_lead);
+    expect(tasks[0]).toMatchObject({ buyerName: '买手甲', overdue: false });
+    expect(tasks.map((x: { brandName: string }) => x.brandName)).toContain('卡地亚');
+
+    const senior = (await t.call('post', '/admin/buyers', tok.purchase_lead, { name: '资深乙', phone: '090-2000-0002', city: '东京', level: 'senior', perOrderLimit: 3_000_000, brandIds: [c.cartier] })).id;
+    const o = await t.call('post', '/admin/orders', tok.cs, { customerId: c.customer, payMode: 'credit', items: [{ skuId: c.loveSku, qty: 1, procurement: 'C' }] });
+    await t.call('post', `/admin/orders/${o.id}/confirm-credit`, tok.finance, {});
+    const task = (await t.call('get', `/admin/orders/${o.id}`, tok.cs)).tasks[0];
+    expect(task.mode).toBe('directed');
+    const cands = await t.call('get', `/admin/tasks/${task.id}/candidates`, tok.purchase_lead);
+    expect(cands.map((x: { id: number }) => x.id)).toEqual([senior]);
+    expect(cands[0]).toMatchObject({ brandRelation: true, excluded: false, successRate: null });
+
+    await sql(`update buyers set level = 'senior' where id = $1`, [c.buyer]);
+    await sql(`update buyer_tasks set channel_id = (select id from purchase_channels limit 1)`);
+    await sql(`update buyer_tasks set accepted_at = now() where buyer_id = $1`, [c.buyer]);
+    // 买手甲近 30 天在同一门店买卡地亚 1 次：不排除；达到 3 次后排除
+    const before = await t.call('get', `/admin/tasks/${task.id}/candidates`, tok.purchase_lead);
+    expect(before.find((x: { id: number }) => x.id === c.buyer)).toMatchObject({ recentSameStore: 1, excluded: false, successRate: 1 });
+    await sql(`update order_items set brand_id = $1`, [c.cartier]);
+    await sql(`update buyer_tasks set buyer_id = $1, status = 'delivered', accepted_at = now()
+      where id = (select min(id) from buyer_tasks where status = 'cancelled')`, [c.buyer]);
+    const after = await t.call('get', `/admin/tasks/${task.id}/candidates`, tok.purchase_lead);
+    expect(after[after.length - 1]).toMatchObject({ id: c.buyer, excluded: true });
+  });
+
+  it('待入库与缺单据发货单', async () => {
+    expect(await t.call('get', '/admin/purchase-records/pending-inbound', tok.warehouse)).toEqual([]);
+    const all = await t.call('get', '/admin/shipments', tok.finance);
+    expect(all[0]).toMatchObject({ trackingNo: 'DHL1', itemCount: 2 });
+    expect(await t.call('get', '/admin/shipments?missingDocs=1', tok.warehouse)).toEqual([]);
+  });
+});
