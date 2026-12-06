@@ -59,8 +59,8 @@ export function ProductDetail() {
 
         <div className="info">
           <Link to={`/products?brandId=${p.brandId}`} className="info-brand">{p.brandNameEn} <span>{p.brandName}</span></Link>
-          <h1>{p.name}</h1>
-          <p className="muted">{[p.series, p.modelNo && `型号 ${p.modelNo}`, p.material].filter(Boolean).join(' · ')}</p>
+          <h1>{p.nameZh ?? p.name}</h1>
+          <p className="muted">{[p.nameZh && p.name, p.series, p.modelNo && `型号 ${p.modelNo}`, p.material].filter(Boolean).join(' · ')}</p>
           {p.tags.length > 0 && <div className="badges static">{p.tags.map((t) => <span key={t} className={`badge badge-${t}`}>{TAG[t] ?? t}</span>)}</div>}
 
           <div className="buybox">

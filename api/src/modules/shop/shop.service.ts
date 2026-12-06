@@ -32,7 +32,7 @@ const ORDER_ID = sql.raw('"orders"."id"');
 const toNum = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
 const cardColumns = {
-  id: products.id, name: products.name, series: products.series, brandId: products.brandId, brandName: brands.nameZh,
+  id: products.id, name: products.name, nameZh: products.nameZh, series: products.series, brandId: products.brandId, brandName: brands.nameZh,
   brandNameEn: brands.nameEn, image: sql<string | null>`${products.images}[1]`, tags: products.tags,
   procurement: sql<'A' | 'B' | 'C'>`coalesce(${products.procurement}, ${brands.defaultProcurement})`,
   listPriceMin: minList.mapWith(toNum), listPriceMax: maxList.mapWith(toNum), listedAt: products.listedAt,
@@ -133,7 +133,7 @@ export class ShopService {
       f.brandId ? eq(products.brandId, f.brandId) : undefined,
       f.categoryId ? sql`${products.categoryId} in (select id from categories where active and (id = ${f.categoryId} or parent_id = ${f.categoryId}))` : undefined,
       f.tag ? sql`${f.tag} = any(${products.tags})` : undefined,
-      f.q ? or(ilike(products.name, `%${f.q}%`), ilike(products.modelNo, `%${f.q}%`), ilike(products.series, `%${f.q}%`),
+      f.q ? or(ilike(products.name, `%${f.q}%`), ilike(products.nameZh, `%${f.q}%`), ilike(products.modelNo, `%${f.q}%`), ilike(products.series, `%${f.q}%`),
         ilike(brands.nameZh, `%${f.q}%`), ilike(brands.nameEn, `%${f.q}%`)) : undefined,
       f.minPrice ? sql`${maxList} >= ${f.minPrice}` : undefined,
       f.maxPrice ? sql`${minList} <= ${f.maxPrice}` : undefined,
@@ -161,7 +161,7 @@ export class ShopService {
     const skuRows = await this.db.select().from(skus).where(eq(skus.productId, id)).orderBy(asc(skus.id));
     const x = p.product;
     return {
-      id: x.id, name: x.name, series: x.series, modelNo: x.modelNo, material: x.material, description: x.description, images: x.images,
+      id: x.id, name: x.name, nameZh: x.nameZh, series: x.series, modelNo: x.modelNo, material: x.material, description: x.description, images: x.images,
       tags: x.tags, sourceUrl: x.sourceUrl, brandId: x.brandId, brandName: p.brandName, brandNameEn: p.brandNameEn,
       logisticsNote: p.logisticsNote, needsConfirm: (x.procurement ?? p.defaultProcurement) === 'C',
       category: x.categoryId ? { id: x.categoryId, name: p.categoryName, parent: parent ?? null } : null,
@@ -207,7 +207,7 @@ export class ShopService {
     for (const id of ids) {
       const r = rows.find((x) => x.sku.id === id);
       if (!r) throw new DomainError('item_unavailable', '购物车里有商品已下架，请刷新后重试');
-      const label = [r.product.name, r.sku.color, r.sku.size].filter(Boolean).join(' · ');
+      const label = [r.product.nameZh ?? r.product.name, r.sku.color, r.sku.size].filter(Boolean).join(' · ');
       if (!r.sku.listPrice || !price(r.product.brandId, r.product.id, r.sku.id, r.sku.listPrice)?.price) {
         throw new DomainError('needs_inquiry', `"${label}"暂无报价，请先提交询价`);
       }

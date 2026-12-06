@@ -15,7 +15,7 @@ export interface Rule {
   priceFactor: number; scarcityPremium: number; minMargin: number | null; validFrom: string | null; validTo: string | null;
 }
 interface Product {
-  id: number; brandId: number; name: string; series: string | null; modelNo: string | null; category: string | null; procurement: string | null; scarcity: number;
+  id: number; brandId: number; name: string; nameZh: string | null; series: string | null; modelNo: string | null; category: string | null; procurement: string | null; scarcity: number;
   sourceUrl: string | null; active: boolean; material: string | null; images: string[]; categoryId: number | null; tags: string[]; description: string | null;
   listed: boolean; listedAt: string | null;
 }
@@ -106,7 +106,7 @@ export function BrandDetail() {
             onRow={(p) => nav(`/products/${p.id}`)}
             empty="还没有录入款式"
             cols={[
-              { title: '款式', render: (p) => <b>{p.name}</b> },
+              { title: '款式', render: (p) => <><b>{p.nameZh ?? p.name}</b>{p.nameZh && <div className="small muted">{p.name}</div>}</> },
               { title: '系列', render: (p) => p.series ?? '—' },
               { title: '型号', render: (p) => p.modelNo ?? '—' },
               { title: '采购', render: (p) => p.procurement ?? `按品牌（${b.defaultProcurement}）` },
@@ -161,12 +161,12 @@ function BrandEdit({ open, brand, onClose, onDone }: { open: boolean; brand: Bra
 
 interface SkuDraft { color: string; size: string; skuCode: string; listPrice: string }
 function ProductCreate({ open, brand, onClose, onDone }: { open: boolean; brand: Brand; onClose(): void; onDone(id: number): void }) {
-  const f = useForm({ name: '', series: '', modelNo: '', material: '', sourceUrl: '', procurement: '', scarcity: '0' });
+  const f = useForm({ name: '', nameZh: '', series: '', modelNo: '', material: '', sourceUrl: '', procurement: '', scarcity: '0' });
   const [skus, setSkus] = useState<SkuDraft[]>([{ color: '', size: '', skuCode: '', listPrice: '' }]);
   const { run, busy } = useAction();
   const submit = async () => {
     const r = await run(() => api.post<{ id: number }>('/admin/products', {
-      brandId: brand.id, name: f.v.name.trim(), series: str(f.v.series), modelNo: str(f.v.modelNo),
+      brandId: brand.id, name: f.v.name.trim(), nameZh: str(f.v.nameZh), series: str(f.v.series), modelNo: str(f.v.modelNo),
       material: str(f.v.material), sourceUrl: str(f.v.sourceUrl), procurement: str(f.v.procurement), scarcity: num(f.v.scarcity),
       skus: skus.filter((s) => s.color || s.size || s.skuCode || s.listPrice).map((s) => ({ color: str(s.color), size: str(s.size), skuCode: str(s.skuCode), listPrice: num(s.listPrice) })),
     }), '款式已创建');
@@ -176,7 +176,8 @@ function ProductCreate({ open, brand, onClose, onDone }: { open: boolean; brand:
   return (
     <Modal title={`新增款式 · ${brand.nameZh}`} open={open} onClose={onClose} width={760} footer={<><Btn onClick={onClose}>取消</Btn><Btn kind="primary" disabled={busy || !f.v.name.trim()} onClick={submit}>保存</Btn></>}>
       <FormGrid>
-        <Field label="款式名称"><Input {...f.bind('name')} placeholder="如 Book Tote 中号" /></Field>
+        <Field label="款式名称（官网原名）"><Input {...f.bind('name')} placeholder="如 Book Tote Medium" /></Field>
+        <Field label="中文名" hint="给国内客户看，报价单和订单用这个"><Input {...f.bind('nameZh')} placeholder="如 迪奥 Book Tote 托特包 中号" /></Field>
         <Field label="系列"><Input {...f.bind('series')} /></Field>
         <Field label="型号"><Input {...f.bind('modelNo')} /></Field>
         <Field label="材质"><Input {...f.bind('material')} /></Field>
@@ -219,8 +220,8 @@ export function ProductDetail() {
   const setListed = async (listed: boolean) => { if (await run(() => api.patch(`/admin/products/${id}`, { listed }), listed ? '已上架到商城' : '已下架')) reload(); };
   return (
     <Page crumbs={[{ to: '/products', label: '商品库' }, ...(brand ? [{ to: `/brands/${brand.id}`, label: brand.nameZh }] : [])]}
-      title={<>{p.name} {p.listed ? <Tag tone="green">已上架</Tag> : <Tag>未上架</Tag>}{!p.active && <Tag tone="red">停用</Tag>}</>}
-      sub={[p.series, p.modelNo, p.material].filter(Boolean).join(' · ') || undefined}
+      title={<>{p.nameZh ?? p.name} {p.listed ? <Tag tone="green">已上架</Tag> : <Tag>未上架</Tag>}{!p.active && <Tag tone="red">停用</Tag>}</>}
+      sub={[p.nameZh && p.name, p.series, p.modelNo, p.material].filter(Boolean).join(' · ') || undefined}
       actions={merch && <>
         <Btn onClick={() => setEditing(true)}>编辑款式</Btn>
         <Btn onClick={() => setEdit('new')}>+ 加规格</Btn>
@@ -266,7 +267,7 @@ export function ProductDetail() {
 
 function ProductEdit({ open, product: p, tree, brand, onClose, onDone }: { open: boolean; product: Product; tree?: CategoryNode[]; brand?: Brand; onClose(): void; onDone(): void }) {
   const f = useForm({
-    name: p.name, series: p.series ?? '', modelNo: p.modelNo ?? '', material: p.material ?? '', sourceUrl: p.sourceUrl ?? '',
+    name: p.name, nameZh: p.nameZh ?? '', series: p.series ?? '', modelNo: p.modelNo ?? '', material: p.material ?? '', sourceUrl: p.sourceUrl ?? '',
     procurement: p.procurement ?? '', scarcity: String(p.scarcity), categoryId: p.categoryId ? String(p.categoryId) : '',
     images: p.images.join('\n'), description: p.description ?? '', active: p.active ? '1' : '0',
   });
@@ -276,7 +277,7 @@ function ProductEdit({ open, product: p, tree, brand, onClose, onDone }: { open:
   const badImage = images.find((u) => !/^https?:\/\//i.test(u));
   const submit = async () => {
     const r = await run(() => api.patch(`/admin/products/${p.id}`, {
-      name: f.v.name.trim(), series: str(f.v.series) ?? null, modelNo: str(f.v.modelNo) ?? null, material: str(f.v.material) ?? null,
+      name: f.v.name.trim(), nameZh: str(f.v.nameZh) ?? null, series: str(f.v.series) ?? null, modelNo: str(f.v.modelNo) ?? null, material: str(f.v.material) ?? null,
       sourceUrl: str(f.v.sourceUrl) ?? null, procurement: str(f.v.procurement) ?? null, scarcity: num(f.v.scarcity),
       categoryId: num(f.v.categoryId) ?? null, images, tags, description: str(f.v.description) ?? null, active: f.v.active === '1',
     }), '已保存');
@@ -285,7 +286,8 @@ function ProductEdit({ open, product: p, tree, brand, onClose, onDone }: { open:
   return (
     <Modal title="编辑款式" open={open} onClose={onClose} width={760} footer={<><Btn onClick={onClose}>取消</Btn><Btn kind="primary" disabled={busy || !f.v.name.trim() || !!badImage} onClick={submit}>保存</Btn></>}>
       <FormGrid>
-        <Field label="款式名称"><Input {...f.bind('name')} /></Field>
+        <Field label="款式名称（官网原名）"><Input {...f.bind('name')} /></Field>
+        <Field label="中文名" hint="给国内客户看，报价单和订单用这个"><Input {...f.bind('nameZh')} /></Field>
         <Field label="系列"><Input {...f.bind('series')} /></Field>
         <Field label="型号"><Input {...f.bind('modelNo')} /></Field>
         <Field label="分类"><CategorySelect tree={tree} value={f.v.categoryId} onChange={(v) => f.setV((s) => ({ ...s, categoryId: v }))} placeholder="未分类" /></Field>

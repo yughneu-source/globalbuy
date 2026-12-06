@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Roles } from '../../common/auth/decorators';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { OrdersService } from './orders.service';
+import { MAX_ORDER_IMPORT_ROWS, OrdersImportService } from './orders-import.service';
 
 const yen = z.number().int().nonnegative();
 const itemSchema = z.object({
@@ -23,11 +24,20 @@ const paymentSchema = z.object({
   externalId: z.string().optional(),
 });
 const orderStatus = z.enum(['quoting', 'pending_payment', 'paid', 'purchasing', 'purchased', 'inbound', 'shipped', 'delivered', 'completed', 'cancelled']);
+const importBody = new ZodPipe(z.object({ rows: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_ORDER_IMPORT_ROWS) }));
 const reason = new ZodPipe(z.object({ reason: z.string().min(1) }));
 
 @Controller('admin')
 export class OrdersController {
-  constructor(private readonly svc: OrdersService) {}
+  constructor(private readonly svc: OrdersService, private readonly importer: OrdersImportService) {}
+
+  // ---------- 批量导入订单 ----------
+  @Roles('cs', 'wholesale_manager') @Get('orders-import/template') importTemplate() { return this.importer.template(); }
+  @Roles('cs', 'wholesale_manager') @Post('orders-import/preview') async importPreview(@Body(importBody) b: { rows: Record<string, unknown>[] }) {
+    const { lines: _lines, ...preview } = await this.importer.preview(b.rows);
+    return preview;
+  }
+  @Roles('cs', 'wholesale_manager') @Post('orders-import') importCommit(@Body(importBody) b: { rows: Record<string, unknown>[] }) { return this.importer.commit(b.rows); }
 
   @Roles('cs', 'wholesale_manager') @Post('orders') create(@Body(new ZodPipe(orderSchema)) o: z.infer<typeof orderSchema>) { return this.svc.create(o); }
   @Roles('cs', 'wholesale_manager', 'finance', 'purchase_lead', 'warehouse') @Get('orders') list(@Query('status') status?: string, @Query('customerId') customerId?: string, @Query('q') q?: string) {

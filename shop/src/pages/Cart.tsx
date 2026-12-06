@@ -60,13 +60,13 @@ export function Cart() {
               <Link to={`/p/${l.productId}`} className="cart-img"><Img src={l.p?.images[0]} alt={l.p?.name ?? '商品'} label={l.p?.brandNameEn ?? ''} /></Link>
               <div className="cart-info">
                 <div className="pcard-brand">{l.p?.brandNameEn ?? ''}</div>
-                <Link to={`/p/${l.productId}`} className="cart-name">{l.p?.name ?? (ready ? '商品已下架' : '加载中…')}</Link>
+                <Link to={`/p/${l.productId}`} className="cart-name">{(l.p?.nameZh ?? l.p?.name) ?? (ready ? '商品已下架' : '加载中…')}</Link>
                 <div className="muted">{l.sku ? skuLabel(l.sku) : ''}{l.sku?.listPrice ? ` · 官网 ${yen(l.sku.listPrice)}` : ''}</div>
                 {ready && !l.ok && <div className="warn-text">{l.sku ? '暂无报价' : '已下架'} · {l.p && <Link to={`/inquiry?brandId=${l.p.brandId}&q=${encodeURIComponent(l.p.name)}`}>改为询价</Link>}</div>}
                 {l.p?.needsConfirm && <div className="warn-text">配货款，下单后需确认</div>}
               </div>
               <div className="cart-qty">
-                <Qty value={l.qty} onChange={(n) => cart.setQty(l.skuId, n)} label={`${l.p?.name ?? ''} 数量`} />
+                <Qty value={l.qty} onChange={(n) => cart.setQty(l.skuId, n)} label={`${l.p?.nameZh ?? l.p?.name ?? ''} 数量`} />
                 <Btn kind="link" onClick={() => cart.remove(l.skuId)}>移除</Btn>
               </div>
               <div className="cart-amt">{l.ok ? <><b>{yen(l.amount)}</b>{l.qty > 1 && <span className="muted">{yen(l.sku!.price)} × {l.qty}</span>}</> : <span className="muted">—</span>}</div>

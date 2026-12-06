@@ -96,7 +96,7 @@ export function ProductCard({ p }: { p: Card }) {
         {p.tags.length > 0 && <div className="badges">{p.tags.map((t) => <span key={t} className={`badge badge-${t}`}>{TAG[t] ?? t}</span>)}</div>}
       </div>
       <div className="pcard-brand">{p.brandNameEn}</div>
-      <div className="pcard-name">{p.name}</div>
+      <div className="pcard-name">{p.nameZh ?? p.name}</div>
       <Price p={p} />
     </Link>
   );

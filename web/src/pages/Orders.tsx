@@ -20,7 +20,7 @@ export function Orders() {
   const { data, error } = useLoad(() => api.get<OrderRow[]>(`/admin/orders${qs({ status, q: query })}`), [status, query]);
 
   return (
-    <Page title="订单" sub="最近 500 张；点击行查看详情" actions={can('cs', 'wholesale_manager') && <Btn kind="primary" onClick={() => nav('/orders/new')}>+ 新建订单</Btn>}>
+    <Page title="订单" sub="最近 500 张；点击行查看详情" actions={can('cs', 'wholesale_manager') && <><Btn onClick={() => nav('/orders/import')}>批量导入</Btn><Btn kind="primary" onClick={() => nav('/orders/new')}>+ 新建订单</Btn></>}>
       <Card>
         <form className="filters" style={{ marginBottom: 12 }} onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }}>
           <Select aria-label="状态" value={status} onChange={(e) => setStatus(e.target.value)} placeholder="全部状态"

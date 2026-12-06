@@ -7,6 +7,7 @@ import { hasRole } from '../../common/auth/scope';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { CreditService } from './credit.service';
 import { PartiesService } from './parties.service';
+import { FOLLOWUP_CHANNELS, FollowupsService } from './followups.service';
 import { portalUserSchema, PortalUsersService } from './portal-users.service';
 
 const yen = z.number().int().nonnegative();
@@ -30,13 +31,19 @@ const buyerSchema = z.object({
 
 @Controller('admin')
 export class PartiesController {
-  constructor(private readonly svc: PartiesService, private readonly credits: CreditService, private readonly accounts: PortalUsersService) {}
+  constructor(private readonly svc: PartiesService, private readonly credits: CreditService, private readonly accounts: PortalUsersService, private readonly followups: FollowupsService) {}
 
   @Roles('cs', 'wholesale_manager', 'finance') @Get('customers') list(@Query('type') type?: string, @Query('owner') owner?: string) {
     return this.svc.listCustomers(custType.optional().parse(type || undefined), z.enum(['mine', 'pool']).optional().parse(owner || undefined));
   }
   @Roles('cs', 'wholesale_manager') @Post('customers/:id/claim') claim(@Param('id', idParam) id: number) { return this.svc.claimCustomer(id); }
   @Roles('cs', 'wholesale_manager', 'finance') @Get('customers/:id') get(@Param('id', idParam) id: number) { return this.svc.getCustomer(id); }
+  @Roles('cs', 'wholesale_manager', 'finance') @Get('customers/:id/timeline') timeline(@Param('id', idParam) id: number) { return this.followups.timeline(id); }
+  @Roles('cs', 'wholesale_manager', 'finance') @Post('customers/:id/followups') addFollowup(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({
+    channel: z.enum(FOLLOWUP_CHANNELS), content: z.string().trim().min(1).max(2000),
+    nextAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => !Number.isNaN(Date.parse(s)), '日期无效').optional(),
+  }))) b: { channel: string; content: string; nextAt?: string }) { return this.followups.add(id, b); }
+  @Roles('cs', 'wholesale_manager', 'finance') @Post('followups/:id/done') followupDone(@Param('id', idParam) id: number) { return this.followups.done(id); }
   @Roles('cs', 'wholesale_manager', 'finance') @Get('customers/:id/credit') credit(@Param('id', idParam) id: number) { return this.svc.creditUsage(id); }
   /** 新建时填了授信额度 → 自动生成一张授信申请（超级管理员建的直接生效，其他人需审批） */
   @Roles('cs', 'wholesale_manager') @Post('customers') async create(@Body(new ZodPipe(customerSchema)) { creditLimit, ...c }: z.infer<typeof customerSchema>) {

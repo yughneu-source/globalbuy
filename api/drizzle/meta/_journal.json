@@ -99,6 +99,20 @@
       "when": 1796565261277,
       "tag": "0013_system_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796565603631,
+      "tag": "0014_product_name_zh",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796565645352,
+      "tag": "0015_customer_followups",
+      "breakpoints": true
     }
   ]
 }

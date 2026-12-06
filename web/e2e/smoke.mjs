@@ -105,7 +105,7 @@ async function seedDemo() {
 
 // ---------- 浏览器 ----------
 const PAGES = [
-  ['/', '工作台'], ['/orders', '订单'], ['/orders/new', '新建订单'], ['/orders/1', '-2'], ['/demands', '需求单'], ['/demands/1', 'D-'],
+  ['/', '工作台'], ['/orders', '订单'], ['/orders/new', '新建订单'], ['/orders/import', '批量导入订单'], ['/orders/1', '-2'], ['/demands', '需求单'], ['/demands/1', 'D-'],
   ['/dispatch', '派单看板'], ['/receipts', '凭证核验'], ['/warehouse?tab=inbound', '仓库'], ['/warehouse?tab=transit', '仓库'], ['/warehouse?tab=ship', '仓库'],
   ['/warehouse?tab=shipments', '仓库'], ['/tax', '退税台账'], ['/settlements', '结算'], ['/brands', '商品'], ['/brands/1', ''],
   ['/price-rules', '报价规则'], ['/channels', '采购渠道'], ['/customers', '客户'], ['/customers/1', '上海某买手店'], ['/buyers', '买手'],
@@ -254,6 +254,21 @@ check(await waitText('tbody', '上海某买手店'), '应收账龄显示未付�
 await page.goto(`${BASE}/reports`);
 check(await waitText('.stats', '毛利'), '利润报表');
 
+
+// 客户跟进：记录 → 时间线出现
+await page.goto(`${BASE}/customers/1`);
+await page.getByLabel('沟通内容').fill('客户问 Book Tote 新色什么时候到');
+await page.getByRole('button', { name: '记录', exact: true }).click();
+check(await waitText('.timeline', '客户问 Book Tote 新色'), '客户跟进记录出现在时间线');
+
+// 批量导入订单：粘贴 → 预览 → 生成
+await page.goto(`${BASE}/orders/import`);
+await page.getByText('或直接粘贴').click();
+await page.getByLabel('粘贴表格').fill('客户,品牌,型号或款式,数量,付款方式\n上海某买手店,Dior,Book Tote 中号,1,授信');
+await page.getByRole('button', { name: '检查' }).click();
+check(await waitText('body', '1 行 → 1 张订单'), '批量导入预览');
+await page.getByRole('button', { name: /确认生成 1 张订单/ }).click();
+check(await waitText('body', '已生成 1 张订单'), '批量导入生成订单');
 
 // 系统参数：改定金比例 → 操作日志有记录 → 恢复默认
 await page.goto(`${BASE}/settings`);

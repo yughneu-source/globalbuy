@@ -16,7 +16,7 @@ export interface ProductFilter {
 }
 
 export type ProductPatch = Partial<Pick<typeof products.$inferInsert,
-  'name' | 'series' | 'modelNo' | 'material' | 'images' | 'sourceUrl' | 'procurement' | 'scarcity' | 'categoryId' | 'tags' | 'description' | 'active'>>
+  'name' | 'nameZh' | 'series' | 'modelNo' | 'material' | 'images' | 'sourceUrl' | 'procurement' | 'scarcity' | 'categoryId' | 'tags' | 'description' | 'active'>>
   & { listed?: boolean };
 
 export interface ImportResult {
@@ -111,14 +111,14 @@ export class CatalogAdminService {
       f.tag ? sql`${f.tag} = any(${products.tags})` : undefined,
       f.uncategorized ? isNull(products.categoryId) : undefined,
       f.categoryId ? sql`${products.categoryId} in (select id from categories where id = ${f.categoryId} or parent_id = ${f.categoryId})` : undefined,
-      f.q ? or(ilike(products.name, `%${f.q}%`), ilike(products.modelNo, `%${f.q}%`), ilike(products.series, `%${f.q}%`),
+      f.q ? or(ilike(products.name, `%${f.q}%`), ilike(products.nameZh, `%${f.q}%`), ilike(products.modelNo, `%${f.q}%`), ilike(products.series, `%${f.q}%`),
         ilike(brands.nameZh, `%${f.q}%`), ilike(brands.nameEn, `%${f.q}%`)) : undefined,
     ];
     const where = and(...conds);
     const [{ total }] = await this.db.select({ total: sql<number>`count(*)::int` }).from(products)
       .innerJoin(brands, eq(brands.id, products.brandId)).where(where);
     const rows = await this.db.select({
-      id: products.id, brandId: products.brandId, brandName: brands.nameZh, brandNameEn: brands.nameEn, name: products.name,
+      id: products.id, brandId: products.brandId, brandName: brands.nameZh, brandNameEn: brands.nameEn, name: products.name, nameZh: products.nameZh,
       series: products.series, modelNo: products.modelNo, categoryId: products.categoryId, categoryName: categories.name,
       image: sql<string | null>`${products.images}[1]`, imageCount: sql<number>`coalesce(array_length(${products.images}, 1), 0)`,
       tags: products.tags, procurement: products.procurement, listed: products.listed, listedAt: products.listedAt, active: products.active,
@@ -263,7 +263,7 @@ export class CatalogAdminService {
             row.modelNo ? eq(products.modelNo, row.modelNo) : and(eq(products.name, row.name), isNull(products.modelNo))));
           let productId: number;
           const filled = {
-            name: row.name, ...(row.series && { series: row.series }), ...(row.material && { material: row.material }),
+            name: row.name, ...(row.nameZh && { nameZh: row.nameZh }), ...(row.series && { series: row.series }), ...(row.material && { material: row.material }),
             ...(row.images.length && { images: row.images }), ...(row.sourceUrl && { sourceUrl: row.sourceUrl }),
             ...(row.procurement && { procurement: row.procurement }), ...(row.tags && { tags: row.tags }),
             ...(row.description && { description: row.description }), ...(categoryId && { categoryId }),

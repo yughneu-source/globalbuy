@@ -10,7 +10,8 @@ export const TAG_LABELS: Record<ProductTag, string> = { hot: '热门', new: '新
 /** 导入模板的列：[规范字段, 中文表头, 说明] */
 export const IMPORT_COLUMNS: [keyof RawImportRow, string, string][] = [
   ['brand', '品牌', '必填。品牌编号、中文名或英文名'],
-  ['name', '款式名称', '必填'],
+  ['name', '款式名称', '必填。官网原名（日文 / 英文）'],
+  ['nameZh', '中文名', '给国内客户看的名称，如 迪奥 Book Tote 托特包 中号；不填显示原名'],
   ['modelNo', '型号', '官网型号 / 货号；同品牌下唯一，有型号时按型号识别款式'],
   ['series', '系列', ''],
   ['category', '分类', '二级分类名，如 手提包；重名时写 包袋>手提包'],
@@ -28,13 +29,13 @@ export const IMPORT_COLUMNS: [keyof RawImportRow, string, string][] = [
 ];
 
 export interface RawImportRow {
-  brand?: unknown; name?: unknown; modelNo?: unknown; series?: unknown; category?: unknown; material?: unknown;
+  brand?: unknown; name?: unknown; nameZh?: unknown; modelNo?: unknown; series?: unknown; category?: unknown; material?: unknown;
   color?: unknown; size?: unknown; skuCode?: unknown; listPrice?: unknown; images?: unknown; sourceUrl?: unknown;
   tags?: unknown; procurement?: unknown; description?: unknown; listed?: unknown;
 }
 
 export interface ImportRow {
-  brand: string; name: string; modelNo: string | null; series: string | null; category: string | null; material: string | null;
+  brand: string; name: string; nameZh: string | null; modelNo: string | null; series: string | null; category: string | null; material: string | null;
   color: string | null; size: string | null; skuCode: string | null; listPrice: number | null; images: string[];
   sourceUrl: string | null; tags: ProductTag[] | null; procurement: 'A' | 'B' | 'C' | null; description: string | null;
   listed: boolean | null;
@@ -42,7 +43,7 @@ export interface ImportRow {
 
 const HEADER_ALIASES: Record<string, keyof RawImportRow> = Object.fromEntries([
   ...IMPORT_COLUMNS.flatMap(([key, zh]) => [[key.toLowerCase(), key], [zh, key]]),
-  ['品牌名', 'brand'], ['名称', 'name'], ['商品名称', 'name'], ['款式', 'name'], ['货号', 'modelNo'], ['款号', 'modelNo'],
+  ['品牌名', 'brand'], ['名称', 'name'], ['商品名称', 'name'], ['中文名称', 'nameZh'], ['中文品名', 'nameZh'], ['name_zh', 'nameZh'], ['款式', 'name'], ['货号', 'modelNo'], ['款号', 'modelNo'],
   ['品类', 'category'], ['规格', 'size'], ['尺码', 'size'], ['sku', 'skuCode'], ['价格', 'listPrice'], ['官网价', 'listPrice'],
   ['含税价', 'listPrice'], ['图片', 'images'], ['链接', 'sourceUrl'], ['说明', 'description'], ['描述', 'description'],
 ]);
@@ -116,7 +117,7 @@ export function normalizeImportRow(raw: RawImportRow): { row?: ImportRow; errors
   return {
     errors,
     row: {
-      brand: brand!, name: name!, modelNo: text(raw.modelNo), series: text(raw.series), category: text(raw.category),
+      brand: brand!, name: name!, nameZh: text(raw.nameZh), modelNo: text(raw.modelNo), series: text(raw.series), category: text(raw.category),
       material: text(raw.material), color: text(raw.color), size: text(raw.size), skuCode: text(raw.skuCode), listPrice, images,
       sourceUrl, tags, procurement, description: text(raw.description), listed,
     },

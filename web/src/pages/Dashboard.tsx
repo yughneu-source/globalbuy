@@ -17,6 +17,7 @@ type Action =
   | { kind: 'credit_high'; refId: number; no: null; customerName: string; used: number; limit: number }
   | { kind: 'statement_overdue'; refId: number; no: string; customerName: string; outstanding: number; days: number }
   | { kind: 'task_unclaimed'; refId: number; no: string; description: string; createdAt: string }
+  | { kind: 'followup_due'; refId: number; customerId: number; no: null; customerName: string; content: string; nextAt: string }
   | { kind: 'shipment_docs'; refId: number; no: string; shippedAt: string; missingExport: boolean; missingTracking: boolean; itemCount: number };
 
 interface Summary {
@@ -57,6 +58,7 @@ export function Dashboard() {
       case 'credit_high': return ['授信快用完', 'amber', a.customerName, `已用 ${yen(a.used)} / 额度 ${yen(a.limit)}（${pct(a.used / a.limit, 0)}）`, '查看'];
       case 'statement_overdue': return ['对账单逾期', 'red', a.customerName, `未收 ${yen(a.outstanding)}，账期结束已 ${a.days} 天`, '催款'];
       case 'task_unclaimed': return ['无人抢单', 'amber', a.description, `发布已 ${duration(-minutesFromNow(a.createdAt))}，建议指派`, '指派'];
+      case 'followup_due': return ['客户跟进到期', 'blue', a.customerName, `${a.nextAt} · ${a.content.length > 40 ? `${a.content.slice(0, 40)}…` : a.content}`, '跟进'];
       case 'shipment_docs': return ['缺出口单据', 'red', `${a.itemCount} 件商品`,
         `${dt(a.shippedAt)} 发货，未登记${[a.missingExport && '出口许可书', a.missingTracking && '运单号'].filter(Boolean).join('、')}`, '补录'];
     }
@@ -66,6 +68,7 @@ export function Dashboard() {
     else if (a.kind === 'receipt_flagged') nav('/receipts');
     else if (a.kind === 'order_review') nav(`/orders/${a.refId}`);
     else if (a.kind === 'credit_request') nav('/credit-requests');
+    else if (a.kind === 'followup_due') nav(`/customers/${a.customerId}`);
     else if (a.kind === 'credit_high') nav(`/customers/${a.refId}`);
     else if (a.kind === 'statement_overdue') nav(`/settlements/${a.refId}`);
     else if (a.kind === 'qc_failed') nav('/after-sales?tab=qc');

@@ -53,7 +53,7 @@ export class QuoteService {
       const { sku, product } = await this.catalog.getSku(input.skuId, db);
       brandId = product.brandId; productId = product.id; skuId = sku.id;
       listPrice = input.listPrice ?? sku.listPrice ?? undefined;
-      description = [product.name, sku.color, sku.size].filter(Boolean).join(' · ');
+      description = [product.nameZh ?? product.name, sku.color, sku.size].filter(Boolean).join(' · ');
       procurement ??= product.procurement ?? undefined;
     } else if (input.brandId) {
       brandId = input.brandId;

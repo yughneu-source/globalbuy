@@ -6,6 +6,7 @@ import { CUSTOMER_TYPE, dt, ORDER_STATUS, SETTLEMENT_STATUS, yen } from '../form
 import { Btn, Card, ErrorBox, Field, FormGrid, Input, KV, Modal, num, Page, Select, Stat, StatusTag, str, Table, Tag, useAction, useForm, useLoad } from '../ui';
 import { CreditRequest, CreditTable } from './CreditRequests';
 import { OrderRow } from './Orders';
+import { CustomerTimeline } from './CustomerTimeline';
 
 interface Customer {
   id: number; type: string; level: string; name: string; companyName: string | null; phone: string | null; email: string | null; currency: string;
@@ -164,6 +165,7 @@ export function CustomerDetail() {
           <CreditTable rows={creditReqs} onChanged={() => { reload(); reloadCredit(); reloadReqs(); }} />
         </Card>
       )}
+      <CustomerTimeline customerId={c.id} />
       <Card title="订单">
         <Table<OrderRow> rows={orders} rowKey={(o) => o.id} onRow={(o) => nav(`/orders/${o.id}`)} empty="暂无订单" cols={[
           { title: '订单号', render: (o) => o.orderNo },

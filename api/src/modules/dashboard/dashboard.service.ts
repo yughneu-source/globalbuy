@@ -7,7 +7,7 @@ import { DB } from '../../common/db.module';
 import { todayJst } from '../../common/util';
 import { Db } from '../../db/client';
 import {
-  afterSales, buyers, buyerTasks, settlements, creditRequests, refunds, customers, demandRequests, inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger,
+  afterSales, buyers, buyerTasks, settlements, customerFollowups, creditRequests, refunds, customers, demandRequests, inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger,
 } from '../../db/schema';
 import { periodOf } from '../../domain/tax';
 import { jstRange } from '../settlements/allocation';
@@ -168,6 +168,14 @@ export class DashboardService {
         lt(buyerTasks.createdAt, new Date(Date.now() - this.cfg.taskUnclaimedMinutes * 60000))))
       .orderBy(asc(buyerTasks.id)).limit(10) : [];
 
+    // 到期的客户跟进（只提醒记录人自己）
+    const follow = u?.type === 'admin' ? await this.db.select({
+      id: customerFollowups.id, customerId: customers.id, customerName: sql<string>`coalesce(${customers.companyName}, ${customers.name})`,
+      content: customerFollowups.content, nextAt: customerFollowups.nextAt,
+    }).from(customerFollowups).innerJoin(customers, eq(customers.id, customerFollowups.customerId))
+      .where(and(eq(customerFollowups.createdBy, u.id), isNull(customerFollowups.doneAt), sql`${customerFollowups.nextAt} <= ${todayJst()}`))
+      .orderBy(asc(customerFollowups.nextAt)).limit(10) : [];
+
     const profit = canSeeProfit();
     return [
       ...overdue.map((r) => ({ kind: 'task_overdue' as const, refId: r.id, no: r.no, description: r.description, buyerName: r.buyerName, deadline: r.deadline })),
@@ -182,6 +190,7 @@ export class DashboardService {
       ...stmts.map((r) => ({ kind: 'statement_overdue' as const, refId: r.id, no: r.no, customerName: r.customerName, outstanding: r.outstanding,
         days: Math.round((Date.parse(todayJst()) - Date.parse(r.periodTo)) / 86400000) })),
       ...unclaimed.map((r) => ({ kind: 'task_unclaimed' as const, refId: r.id, no: r.no, description: r.description, createdAt: r.createdAt })),
+      ...follow.map((r) => ({ kind: 'followup_due' as const, refId: r.id, customerId: r.customerId, no: null, customerName: r.customerName, content: r.content, nextAt: r.nextAt })),
       ...docs.map((r) => ({ kind: 'shipment_docs' as const, refId: r.id, no: r.no, shippedAt: r.shippedAt, missingExport: r.missingExport, missingTracking: r.missingTracking, itemCount: r.itemCount })),
     ];
   }

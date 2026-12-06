@@ -21,7 +21,7 @@ const skuSchema = z.object({
   listPrice: yen.positive().optional(), stockStatus: z.string().optional(),
 });
 const productSchema = z.object({
-  brandId: z.number().int().positive(), name: z.string().min(1), series: z.string().optional(),
+  brandId: z.number().int().positive(), name: z.string().min(1), nameZh: z.string().trim().max(200).optional(), series: z.string().optional(),
   modelNo: z.string().optional(), category: z.string().optional(), material: z.string().optional(),
   images: z.array(z.string()).optional(), sourceUrl: z.string().optional(), procurement: proc.optional(),
   categoryId: z.number().int().positive().optional(), tags: tagList.optional(), description: z.string().optional(),
@@ -29,7 +29,7 @@ const productSchema = z.object({
 });
 const imageList = z.array(z.string().regex(/^https?:\/\//i, '图片链接需以 http(s):// 开头')).max(20);
 const productPatch = z.object({
-  name: z.string().min(1), series: z.string().nullable(), modelNo: z.string().nullable(), material: z.string().nullable(),
+  name: z.string().min(1), nameZh: z.string().trim().max(200).nullable(), series: z.string().nullable(), modelNo: z.string().nullable(), material: z.string().nullable(),
   images: imageList, sourceUrl: z.string().nullable(), procurement: proc.nullable(), scarcity: z.number().int().min(0).max(3),
   categoryId: z.number().int().positive().nullable(), tags: tagList, description: z.string().nullable(),
   active: z.boolean(), listed: z.boolean(),

@@ -10,13 +10,13 @@ export interface Address { id: number; country: string; recipient: string; phone
 export interface Category { id: number; name: string; count: number; children: { id: number; name: string; count: number }[] }
 export interface BrandItem { id: number; code: string; nameZh: string; nameEn: string; category: string; count: number; factor: number | null }
 export interface ProductCard {
-  id: number; name: string; series: string | null; brandId: number; brandName: string; brandNameEn: string; image: string | null; tags: string[];
+  id: number; name: string; nameZh: string | null; series: string | null; brandId: number; brandName: string; brandNameEn: string; image: string | null; tags: string[];
   listPriceMin: number | null; listPriceMax: number | null; priceMin: number | null; priceMax: number | null; factor: number | null;
   skuCount: number; needsConfirm: boolean;
 }
 export interface Sku { id: number; color: string | null; size: string | null; skuCode: string | null; listPrice: number | null; stockStatus: string; price: number | null }
 export interface ProductFull {
-  id: number; name: string; series: string | null; modelNo: string | null; material: string | null; description: string | null; images: string[];
+  id: number; name: string; nameZh: string | null; series: string | null; modelNo: string | null; material: string | null; description: string | null; images: string[];
   tags: string[]; sourceUrl: string | null; brandId: number; brandName: string; brandNameEn: string; logisticsNote: string | null;
   needsConfirm: boolean; category: { id: number; name: string; parent: { id: number; name: string } | null } | null; factor: number | null; skus: Sku[];
 }

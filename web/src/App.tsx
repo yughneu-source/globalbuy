@@ -24,6 +24,7 @@ import { SettlementDetail, Settlements } from './pages/Settlements';
 import { Tax } from './pages/Tax';
 import { Users } from './pages/Users';
 import { Settings } from './pages/Settings';
+import { OrderImport } from './pages/OrderImport';
 import { AuditLogs } from './pages/AuditLogs';
 import { Warehouse } from './pages/Warehouse';
 
@@ -48,6 +49,7 @@ export function App() {
         <Route index element={<Dashboard />} />
         <Route path="orders" element={<Guard roles={ORDERS}><Orders /></Guard>} />
         <Route path="orders/new" element={<Guard roles={['cs', 'wholesale_manager']}><NewOrder /></Guard>} />
+        <Route path="orders/import" element={<Guard roles={['cs', 'wholesale_manager']}><OrderImport /></Guard>} />
         <Route path="orders/:id" element={<Guard roles={ORDERS}><OrderDetail /></Guard>} />
         <Route path="demands" element={<Guard roles={DEMANDS}><Demands /></Guard>} />
         <Route path="demands/:id" element={<Guard roles={DEMANDS}><DemandDetail /></Guard>} />

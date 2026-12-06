@@ -143,6 +143,7 @@ export const products = pgTable('products', {
   series: text('series'),
   modelNo: text('model_no'),
   name: text('name').notNull(),
+  nameZh: text('name_zh'),                                           // 中文名（给国内客户看；空则显示原名）
   category: text('category'),
   material: text('material'),
   images: textArr('images'),
@@ -265,6 +266,18 @@ export const creditRequests = pgTable('credit_requests', {
   decisionNote: text('decision_note'),
   createdAt: createdAt(),
 }, (t) => [index('credit_requests_customer_idx').on(t.customerId), index('credit_requests_status_idx').on(t.status)]);
+
+/** 客户跟进记录：电话 / 微信 / 拜访等沟通要点，可设下次跟进日（到期在工作台提醒记录人） */
+export const customerFollowups = pgTable('customer_followups', {
+  id: id(),
+  customerId: ref('customer_id').notNull().references(() => customers.id),
+  channel: text('channel').notNull(),                  // phone / wechat / line / email / visit / other
+  content: text('content').notNull(),
+  nextAt: date('next_at'),
+  doneAt: ts('done_at'),
+  createdBy: ref('created_by').references(() => adminUsers.id),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.customerId), index().on(t.createdBy, t.nextAt)]);
 
 export const customerAddresses = pgTable('customer_addresses', {
   id: id(),

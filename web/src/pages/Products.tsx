@@ -11,7 +11,7 @@ import {
 
 export interface CategoryNode { id: number; parentId: number | null; name: string; sort: number; active: boolean; productCount: number; listedCount: number; children: CategoryNode[] }
 interface Row {
-  id: number; brandId: number; brandName: string; brandNameEn: string; name: string; series: string | null; modelNo: string | null;
+  id: number; brandId: number; brandName: string; brandNameEn: string; name: string; nameZh: string | null; series: string | null; modelNo: string | null;
   categoryId: number | null; categoryName: string | null; image: string | null; imageCount: number; tags: string[]; listed: boolean;
   listedAt: string | null; active: boolean; skuCount: number; minPrice: number | null; maxPrice: number | null;
 }
@@ -115,7 +115,7 @@ export function Products() {
             { title: '款式', render: (r) => (
               <Link to={`/products/${r.id}`} className="prod-cell" style={{ color: 'inherit' }}>
                 <Thumb src={r.image} alt="" />
-                <div><b>{r.name}</b><div className="muted small">{[r.series, r.modelNo].filter(Boolean).join(' · ') || '—'}</div></div>
+                <div><b>{r.nameZh ?? r.name}</b><div className="muted small">{[r.nameZh && r.name, r.series, r.modelNo].filter(Boolean).join(' · ') || '—'}</div></div>
               </Link>
             ) },
             { title: '品牌', render: (r) => <>{r.brandName} <span className="muted">{r.brandNameEn}</span></> },
