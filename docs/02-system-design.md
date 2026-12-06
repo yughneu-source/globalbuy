@@ -90,6 +90,9 @@ PurchaseRecord 采购凭证     id, task_id, store, paid_amount_tax_incl, consum
 Inbound        入库         id, purchase_record_id, warehouse(jp|hk), qc_status, photos, received_at
 Shipment       发货         id, order_id, carrier, tracking_no, exporter, export_declaration_no, shipped_at
 TaxLedger      退税台账     id, purchase_record_id, shipment_id, tax_amount, period(YYYY-MM), status
+PurchaseChannel 采购渠道   id, name(商场/门店), city, brands, conditions, payment_method
+ChannelDiscount 渠道折扣  id, channel_id, brand_id, discount_rate, excluded, valid_from, valid_to
+PriceRule      报价规则     id, brand_id, sku_id(可空), customer_type(retail|wholesale|overseas), discount_on_list_price, min_margin
 Settlement     结算         id, type(customer|buyer|wholesale), ref_id, amount, currency, fx_rate, settled_at
 ```
 
@@ -120,12 +123,14 @@ Settlement     结算         id, type(customer|buyer|wholesale), ref_id, amount
 **按官网价折扣报价（行情模式）**：市场上按"官网价 × 折扣"报价（见 [06 代拍行情与利润测算](06-pricing-analysis.md)），系统需支持：
 
 ```
-客户报价 = 日本含税价 × 品牌行情折扣 × 汇率(含加点) + 国际运费 + 保价费
-预估净利 = 客户报价 − 含税采购价 + 含税价 × 10/110 + 采购折扣/积分 − 买手佣金 − 收款手续费 − 资金成本
+客户报价 = 日本含税价 × 报价折扣(按客户类型) × 汇率(含加点) + 国际运费 + 保价费
+采购实付 = 日本含税价 × (1 − 渠道折扣)
+预估净利 = 客户报价(不含运费) − 采购实付 × 10/11 + 卡积分 − 买手佣金 − 收款手续费 − 资金成本
 ```
 
 - 每个品牌（可细到款式、客户类型）配置行情折扣和最低可接受利润率；低于最低利润率自动提醒或拒单。
-- 采购折扣来源（百货店外商、卡积分等）按采购渠道配置，用于算预估净利。
+- 同行供货价、零售价分别配置；采购渠道（商场）按品牌配置折扣率，派单时优先派到净利最高的渠道。
+- 注意：消费税退还按**实际支付金额**的 10/110 计算。
 
 ## 7. 派单规则
 

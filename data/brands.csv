@@ -1,4 +1,4 @@
-﻿编号,品牌(中文),品牌(英文),品类,官网链接,站点类型,日本线上可购(初判),代拍行情(官网价折扣),采购类型建议,限购/稀缺,物流注意,待处理
+﻿编号,品牌(中文),品牌(英文),品类,官网链接,站点类型,日本线上可购(初判),同行供货价(含税价折扣),采购类型建议,限购/稀缺,物流注意,待处理
 B001,爱马仕,Hermès,奢侈品皮具时装,https://www.hermes.com/jp/ja/,官方日本站,部分（小皮具/配饰；热门包不上线）,,C,热门包配货制，需消费记录,鳄鱼等稀有皮需 CITES 出口许可,
 B002,香奈儿,Chanel,奢侈品皮具时装,https://www.chanel.com/ja_JP/fashion.html,官方日本站,否（时装/包仅门店；美妆可线上）,,C,包限购，门店排队,,客户发了两个链接，已合并
 B003,路易威登,Louis Vuitton,奢侈品皮具时装,https://jp.louisvuitton.com/jpn-jp/homepage,官方日本站,是,原价,A/B,部分热门款限购,,
@@ -66,7 +66,7 @@ B064,布契拉提,Buccellati,高级珠宝,https://www.buccellati.com/jp_jp/,官�
 B065,御木本,MIKIMOTO,珍珠珠宝,https://www.mikimoto.com/jp_jp/,官方日本站,是,9折,A/B,,高价值，需保价运输,“mikimoto 9折”暂只套用珠宝，护肤是否同价待确认
 B066,塔思琦,TASAKI,珍珠珠宝,https://www.tasaki.co.jp/,官方日本站,是,9折,A/B,,高价值，需保价运输,已去掉链接中的跟踪参数
 B067,小红心,AHKAH,珠宝（日本）,https://www.ahkah.jp/,官方日本站,是,9折,A,,,
-B068,agete,agete,珠宝（日本）,https://agete.com/,官方日本站,是,8折,A,,,客户原链接指向手表分类；8折低于退税空间，需确认进货渠道
+B068,agete,agete,珠宝（日本）,https://agete.com/,官方日本站,是,8折,A,,,客户原链接指向手表分类；8折需商场折扣约15%以上才能保本，需确认
 B069,Star Jewelry,STAR JEWELRY,珠宝（日本）,https://www.star-jewelry.com/,官方日本站,是,,A,,,
 B070,Vendome青山,Vendome Aoyama,珠宝（日本）,https://vendome.jp/,官方日本站,是,,A,,,客户发了两次，已合并
 B071,4°C,4°C,珠宝（日本）,https://www.fdcp.co.jp/4c-jewelry/,官方日本站,是,,A,樱花等限定款,,原链接为樱花系列页
