@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
+import { useAuth } from '../auth';
 import { useCart } from '../cart';
 import { factor, skuLabel, TAG, yen } from '../format';
 import { ProductFull } from '../types';
@@ -12,6 +13,7 @@ export function ProductDetail() {
   const id = Number(useParams().id);
   const nav = useNavigate();
   const cart = useCart();
+  const { can } = useAuth();
   const toast = useToast();
   const { data: p, error } = useLoad(() => api.get<ProductFull>(`/shop/products/${id}`), [id]);
   const [skuId, setSkuId] = useState<number | null>(null);
@@ -85,7 +87,7 @@ export function ProductDetail() {
 
           <div className="buy-row">
             <Qty value={qty} onChange={setQty} />
-            {canBuy || !sku ? (
+            {!can('orderer') ? <span className="muted">当前账号只能查看，下单请用主账号或下单员账号</span> : canBuy || !sku ? (
               <>
                 <Btn kind="primary" disabled={!canBuy} onClick={() => add(true)}>{sku ? '立即下单' : '请先选规格'}</Btn>
                 <Btn disabled={!canBuy} onClick={() => add(false)}>加入购物车</Btn>

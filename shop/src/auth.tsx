@@ -1,8 +1,8 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { api, setUnauthorizedHandler, tokenStore } from './api';
-import { Me } from './types';
+import { Me, PortalRole } from './types';
 
-interface AuthState { me: Me | null; ready: boolean; login(email: string, password: string): Promise<void>; logout(): void; refresh(): Promise<void> }
+interface AuthState { me: Me | null; ready: boolean; can(...roles: PortalRole[]): boolean; login(email: string, password: string): Promise<void>; logout(): void; refresh(): Promise<void> }
 const Ctx = createContext<AuthState>(null as unknown as AuthState);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -20,6 +20,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tokenStore.set(r.token);
     await refresh();
   };
-  return <Ctx.Provider value={{ me, ready, login, logout, refresh }}>{children}</Ctx.Provider>;
+  // 与后端一致：主账号拥有全部权限
+  const can = (...roles: PortalRole[]) => !!me?.user && (me.user.role === 'owner' || roles.includes(me.user.role));
+  return <Ctx.Provider value={{ me, ready, can, login, logout, refresh }}>{children}</Ctx.Provider>;
 }
 export const useAuth = () => useContext(Ctx);

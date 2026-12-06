@@ -7,6 +7,7 @@ import { hasRole } from '../../common/auth/scope';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { CreditService } from './credit.service';
 import { PartiesService } from './parties.service';
+import { portalUserSchema, PortalUsersService } from './portal-users.service';
 
 const yen = z.number().int().nonnegative();
 const custType = z.enum(['retail', 'wholesale', 'overseas']);
@@ -29,7 +30,7 @@ const buyerSchema = z.object({
 
 @Controller('admin')
 export class PartiesController {
-  constructor(private readonly svc: PartiesService, private readonly credits: CreditService) {}
+  constructor(private readonly svc: PartiesService, private readonly credits: CreditService, private readonly accounts: PortalUsersService) {}
 
   @Roles('cs', 'wholesale_manager', 'finance') @Get('customers') list(@Query('type') type?: string, @Query('owner') owner?: string) {
     return this.svc.listCustomers(custType.optional().parse(type || undefined), z.enum(['mine', 'pool']).optional().parse(owner || undefined));
@@ -52,9 +53,20 @@ export class PartiesController {
     }
     return this.svc.updateCustomer(id, c);
   }
-  @Roles('cs', 'wholesale_manager') @Post('customers/:id/portal-account') portal(@Param('id', idParam) id: number,
-    @Body(new ZodPipe(z.object({ email: z.string().email().optional(), password: z.string().optional(), active: z.boolean().optional() }))) b: { email?: string; password?: string; active?: boolean }) {
-    return this.svc.setPortalAccount(id, b);
+  // ---------- 商城账号（主账号 / 子账号） ----------
+  @Roles('cs', 'wholesale_manager', 'finance') @Get('customers/:id/portal-users') async portalUsers(@Param('id', idParam) id: number) {
+    await this.svc.visibleCustomer(id);
+    return this.accounts.list(id);
+  }
+  @Roles('cs', 'wholesale_manager') @Post('customers/:id/portal-users') async createPortalUser(@Param('id', idParam) id: number, @CurrentUser() u: AuthUser,
+    @Body(new ZodPipe(portalUserSchema.extend({ role: portalUserSchema.shape.role.optional() }))) b: z.infer<typeof portalUserSchema>) {
+    await this.svc.visibleCustomer(id);
+    return this.accounts.create(id, b, { type: 'admin', id: u.id });
+  }
+  @Roles('cs', 'wholesale_manager') @Patch('portal-users/:id') async updatePortalUser(@Param('id', idParam) id: number, @CurrentUser() u: AuthUser,
+    @Body(new ZodPipe(portalUserSchema.partial())) b: Partial<z.infer<typeof portalUserSchema>>) {
+    await this.svc.visibleCustomer(await this.accounts.customerOf(id));
+    return this.accounts.update(id, b, { type: 'admin', id: u.id });
   }
   @Roles('cs', 'wholesale_manager') @Post('customers/:id/addresses') addAddress(@Param('id', idParam) id: number, @Body(new ZodPipe(addressSchema)) a: z.infer<typeof addressSchema>) {
     return this.svc.addAddress(id, a);

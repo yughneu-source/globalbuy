@@ -7,7 +7,7 @@ import { Category } from './types';
 import { useLoad } from './ui';
 
 export function Layout() {
-  const { me, logout } = useAuth();
+  const { me, logout, can } = useAuth();
   const { count } = useCart();
   const nav = useNavigate();
   const loc = useLocation();
@@ -33,11 +33,11 @@ export function Layout() {
           <nav className={`links ${open ? 'open' : ''}`} aria-label="主导航">
             <NavLink to="/products">全部商品</NavLink>
             <NavLink to="/brands">品牌</NavLink>
-            <NavLink to="/inquiry">询价找货</NavLink>
+            {can('orderer') && <NavLink to="/inquiry">询价找货</NavLink>}
             <NavLink to="/orders">订单</NavLink>
-            <NavLink to="/statements">对账单</NavLink>
+            {can('finance') && <NavLink to="/statements">对账单</NavLink>}
             <NavLink to="/account" title={me?.name}>账户</NavLink>
-            <NavLink to="/cart" className="cart-link">购物车{count > 0 && <em>{count}</em>}</NavLink>
+            {can('orderer') && <NavLink to="/cart" className="cart-link">购物车{count > 0 && <em>{count}</em>}</NavLink>}
           </nav>
         </div>
         <nav className="cats" aria-label="分类">

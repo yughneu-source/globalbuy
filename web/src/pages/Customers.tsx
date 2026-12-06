@@ -10,8 +10,9 @@ import { OrderRow } from './Orders';
 interface Customer {
   id: number; type: string; level: string; name: string; companyName: string | null; phone: string | null; email: string | null; currency: string;
   kycStatus: string; creditLimit: number; deposit: number; source: string | null; createdAt: string; ownerId: number | null; ownerName: string | null;
-  portalEmail: string | null; portalActive: boolean; portalEnabled: boolean; portalLastLoginAt: string | null;
 }
+interface PortalUser { id: number; name: string; email: string; role: 'owner' | 'orderer' | 'finance'; active: boolean; lastLoginAt: string | null }
+const PORTAL_ROLE: Record<string, string> = { owner: '主账号', orderer: '下单员', finance: '财务' };
 interface Address { id: number; country: string; recipient: string; phone: string; address: string; isDefault: boolean }
 const KYC: Record<string, [string, 'gray' | 'amber' | 'green']> = { none: ['未认证', 'gray'], pending: ['审核中', 'amber'], verified: ['已认证', 'green'] };
 
@@ -106,12 +107,13 @@ export function CustomerDetail() {
   const nav = useNavigate();
   const { can, me } = useAuth();
   const { run, busy } = useAction();
-  const { data: c, error, reload } = useLoad(() => api.get<Customer & { addresses: Address[] }>(`/admin/customers/${id}`), [id]);
+  const { data: c, error, reload } = useLoad(() => api.get<Customer & { addresses: Address[]; portalUsers: PortalUser[] }>(`/admin/customers/${id}`), [id]);
   const { data: credit, reload: reloadCredit } = useLoad(() => api.get<{ creditLimit: number; used: number; available: number }>(`/admin/customers/${id}/credit`), [id]);
   const { data: orders } = useLoad(() => api.get<OrderRow[]>(`/admin/orders?customerId=${id}`), [id]);
   const { data: statements } = useLoad(() => (can('finance', 'wholesale_manager') ? api.get<{ id: number; settlementNo: string; periodFrom: string; periodTo: string; amount: number; outstanding: number; status: string }[]>(`/admin/settlements?kind=wholesale_statement&customerId=${id}`) : Promise.resolve([])), [id]);
   const { data: creditReqs, reload: reloadReqs } = useLoad(() => (can('finance', 'wholesale_manager') ? api.get<CreditRequest[]>(`/admin/credit-requests?customerId=${id}`) : Promise.resolve([])), [id]);
-  const [modal, setModal] = useState<null | 'edit' | 'address' | 'portal' | 'owner' | 'credit'>(null);
+  const [modal, setModal] = useState<null | 'edit' | 'address' | 'owner' | 'credit'>(null);
+  const [account, setAccount] = useState<PortalUser | 'new' | null>(null);
   if (error) return <Page title="客户"><ErrorBox error={error} /></Page>;
   if (!c) return <Page title="客户">加载中…</Page>;
   return (
@@ -138,14 +140,15 @@ export function CustomerDetail() {
         <Card className="grow2" title="资料">
           <KV cols={3} items={[['等级', c.level], ['报价币种', c.currency], ['实名', KYC[c.kycStatus]?.[0] ?? c.kycStatus], ['来源', c.source ?? '—'], ['负责人', c.ownerName ?? '公共池（未分配）']]} />
         </Card>
-        <Card className="grow1" title="商城账号" extra={can('cs', 'wholesale_manager') && <Btn className="btn-sm" onClick={() => setModal('portal')}>{c.portalEmail ? '修改' : '开通'}</Btn>}>
-          {c.portalEmail ? (
-            <KV cols={1} items={[
-              ['登录邮箱', c.portalEmail],
-              ['状态', c.portalEnabled ? <Tag tone="green">已开通</Tag> : <Tag tone="red">已停用</Tag>],
-              ['最近登录', dt(c.portalLastLoginAt)],
-            ]} />
-          ) : <p className="muted" style={{ margin: 0 }}>未开通。开通后客户可以自己登录同行商城看货、下单、查对账单。</p>}
+        <Card className="grow1" title="商城账号" extra={can('cs', 'wholesale_manager') && <Btn className="btn-sm" onClick={() => setAccount('new')}>+ 开通账号</Btn>}>
+          {c.portalUsers.length ? (
+            <Table<PortalUser> rows={c.portalUsers} rowKey={(u) => u.id} onRow={can('cs', 'wholesale_manager') ? (u) => setAccount(u) : undefined}
+              rowClass={(u) => (u.active ? undefined : 'muted')} cols={[
+                { title: '使用人', render: (u) => <>{u.name}<div className="small muted">{u.email}</div></> },
+                { title: '角色', render: (u) => <Tag tone={u.role === 'owner' ? 'blue' : 'gray'}>{PORTAL_ROLE[u.role]}</Tag> },
+                { title: '状态', render: (u) => (u.active ? <>启用<div className="small muted">{u.lastLoginAt ? `最近 ${dt(u.lastLoginAt)}` : '未登录过'}</div></> : <Tag tone="red">停用</Tag>) },
+              ]} />
+          ) : <p className="muted" style={{ margin: 0 }}>未开通。开通后客户可以登录同行商城看货、下单、查对账单；主账号可以自己再开下单员、财务子账号。</p>}
         </Card>
         <Card className="grow2" title="收货地址">
           <Table rows={c.addresses} rowKey={(a) => a.id} empty="暂无" cols={[
@@ -186,7 +189,8 @@ export function CustomerDetail() {
       <CustomerForm key={`${c.id}-${modal}`} open={modal === 'edit'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); reloadCredit(); }} />
       <CreditRequestModal key={`credit-${modal}`} open={modal === 'credit'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); reloadCredit(); reloadReqs(); }} />
       <OwnerModal key={`owner-${modal}`} open={modal === 'owner'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
-      <PortalModal key={`portal-${modal}`} open={modal === 'portal'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
+      <PortalUserModal key={account === 'new' ? 'new' : account?.id ?? 'none'} customerId={c.id} user={account} first={!c.portalUsers.length}
+        onClose={() => setAccount(null)} onDone={() => { setAccount(null); reload(); }} />
       <AddressModal open={modal === 'address'} customerId={c.id} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
     </Page>
   );
@@ -212,25 +216,29 @@ function AddressModal({ open, customerId, onClose, onDone }: { open: boolean; cu
   );
 }
 
-function PortalModal({ open, customer: c, onClose, onDone }: { open: boolean; customer: Customer; onClose(): void; onDone(): void }) {
-  const f = useForm({ email: c.portalEmail ?? c.email ?? '', password: '', active: c.portalActive ? '1' : '0' });
+/** 开通 / 修改商城账号。第一个账号是主账号；主账号可以在商城里自己管理子账号 */
+function PortalUserModal({ customerId, user, first, onClose, onDone }: { customerId: number; user: PortalUser | 'new' | null; first: boolean; onClose(): void; onDone(): void }) {
+  const u = user && user !== 'new' ? user : undefined;
+  const f = useForm({ name: u?.name ?? '', email: u?.email ?? '', role: u?.role ?? (first ? 'owner' : 'orderer'), password: '', active: u?.active === false ? '0' : '1' });
   const { run, busy } = useAction();
-  const first = !c.portalEmail;
   const submit = async () => {
-    const r = await run(() => api.post(`/admin/customers/${c.id}/portal-account`, {
-      email: f.v.email.trim(), password: str(f.v.password), ...(first ? {} : { active: f.v.active === '1' }),
-    }), first ? '商城账号已开通' : '已保存');
+    const body = { name: f.v.name.trim(), email: f.v.email.trim(), role: f.v.role, password: str(f.v.password), ...(u ? { active: f.v.active === '1' } : {}) };
+    const r = await run(() => (u ? api.patch(`/admin/portal-users/${u.id}`, body) : api.post(`/admin/customers/${customerId}/portal-users`, body)), u ? '已保存' : '商城账号已开通');
     if (r) onDone();
   };
   return (
-    <Modal title={first ? '开通商城账号' : '修改商城账号'} open={open} onClose={onClose}
-      footer={<><Btn onClick={onClose}>取消</Btn><Btn kind="primary" disabled={busy || !f.v.email.trim() || (first && !f.v.password)} onClick={submit}>保存</Btn></>}>
+    <Modal title={u ? `商城账号：${u.name}` : '开通商城账号'} open={!!user} onClose={onClose}
+      footer={<><Btn onClick={onClose}>取消</Btn><Btn kind="primary" disabled={busy || !f.v.name.trim() || !f.v.email.trim() || (!u && !f.v.password)} onClick={submit}>保存</Btn></>}>
       <FormGrid>
-        <Field label="登录邮箱" wide><Input type="email" autoComplete="off" {...f.bind('email')} /></Field>
-        <Field label={first ? '初始密码' : '重置密码'} wide hint={`至少 10 位，含字母和数字。${first ? '把邮箱和密码告诉客户，客户登录后可以自己改。' : '不填则不改；重置后客户已有的登录会失效。'}`}>
+        <Field label="使用人姓名"><Input {...f.bind('name')} /></Field>
+        <Field label="登录邮箱"><Input type="email" autoComplete="off" {...f.bind('email')} /></Field>
+        <Field label="角色" hint="主账号：全部功能、管理子账号；下单员：看货下单询价；财务：看订单和对账单">
+          <Select {...f.bind('role')} options={Object.entries(PORTAL_ROLE)} />
+        </Field>
+        {u && <Field label="状态" hint="停用后立即无法登录"><Select {...f.bind('active')} options={[['1', '启用'], ['0', '停用']]} /></Field>}
+        <Field label={u ? '重置密码' : '初始密码'} wide hint={`至少 10 位，含字母和数字。${u ? '不填则不改；重置后该账号已有的登录会失效。' : '把邮箱和密码告诉客户，登录后可以自己改。'}`}>
           <Input type="text" autoComplete="off" {...f.bind('password')} />
         </Field>
-        {!first && <Field label="状态" hint="停用后客户立即无法登录"><Select {...f.bind('active')} options={[['1', '开通'], ['0', '停用']]} /></Field>}
       </FormGrid>
     </Modal>
   );

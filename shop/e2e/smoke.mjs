@@ -58,12 +58,21 @@ const imported = await T('POST', '/admin/catalog/import', { rows });
 if (imported.errors.length) throw new Error(`演示商品导入失败：${JSON.stringify(imported.errors.slice(0, 3))}`);
 console.log(`导入演示商品：${rows.length} 行 → 新建 ${imported.productsCreated} 款 / 更新 ${imported.productsUpdated} 款，上架 ${imported.listed} 款`);
 
-let customer = (await T('GET', '/admin/customers?type=wholesale')).find((c) => c.portalEmail === SHOP_EMAIL);
+let customer = (await T('GET', '/admin/customers?type=wholesale')).find((c) => c.name === '杭州某买手店');
 if (!customer) {
   customer = await T('POST', '/admin/customers', { type: 'wholesale', name: '杭州某买手店', companyName: '杭州某某贸易有限公司', currency: 'JPY', creditLimit: 3_000_000, deposit: 500_000, source: '演示' });
   await T('POST', `/admin/customers/${customer.id}/addresses`, { country: 'CN', recipient: '陈店长', phone: '13900000000', address: '浙江省杭州市上城区某某路 1 号', isDefault: true });
 }
-await T('POST', `/admin/customers/${customer.id}/portal-account`, { email: SHOP_EMAIL, password: SHOP_PASSWORD, active: true });
+// 主账号 + 一个财务子账号（只能看订单和对账单）
+const accounts = (await T('GET', `/admin/customers/${customer.id}`)).portalUsers;
+const ensureAccount = async (email, password, role, name) => {
+  const u = accounts.find((a) => a.email === email);
+  if (u) await T('PATCH', `/admin/portal-users/${u.id}`, { password, role, active: true });
+  else await T('POST', `/admin/customers/${customer.id}/portal-users`, { name, email, password, role });
+};
+await ensureAccount(SHOP_EMAIL, SHOP_PASSWORD, 'owner', '陈店长');
+const FIN_EMAIL = SHOP_EMAIL.replace('@', '+finance@');
+await ensureAccount(FIN_EMAIL, SHOP_PASSWORD, 'finance', '王会计');
 const shopToken = (await call('POST', '/auth/customer/login', null, { email: SHOP_EMAIL, password: SHOP_PASSWORD })).token;
 
 // ---------- 浏览器 ----------
@@ -112,14 +121,26 @@ const has = (page, sel, text, timeout = 6000) => page.locator(sel, text ? { hasT
   await page.selectOption('select[aria-label=上架状态]', '1');
   await page.fill('input[type=search]', 'Lady Dior');
   check(await has(page, 'td', 'Lady Dior 小号'), '商品库：按上架状态 + 关键词筛选');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[aria-label="选择 Lady Dior 小号"]').check();
-  await page.getByRole('button', { name: '下架', exact: true }).click();
+  // 列表筛选后会重新加载并重置勾选：等列表稳定再勾选，被重新渲染打断时重试
+  const pickAnd = async (name, button) => {
+    for (let i = 0; ; i++) {
+      try {
+        await page.waitForLoadState('networkidle');
+        const box = page.locator(`input[aria-label="选择 ${name}"]`);
+        await box.waitFor({ timeout: 5000 });
+        await box.check();
+        await page.getByRole('button', { name: button, exact: true }).click({ timeout: 3000 });
+        return;
+      } catch (e) {
+        if (i >= 2) throw e;
+        await page.waitForTimeout(500);
+      }
+    }
+  };
+  await pickAnd('Lady Dior 小号', '下架');
   check(await has(page, '.alert', '已下架 1 款'), '商品库：批量下架');
   await page.selectOption('select[aria-label=上架状态]', '0');
-  await page.waitForLoadState('networkidle');   // 列表重新加载会重置勾选
-  await page.locator('input[aria-label="选择 Lady Dior 小号"]').check();
-  await page.getByRole('button', { name: '上架', exact: true }).click();
+  await pickAnd('Lady Dior 小号', '上架');
   check(await has(page, '.alert', '已上架 1 款'), '商品库：批量上架');
 
   await page.goto(`${ADMIN}/categories`);
@@ -164,8 +185,9 @@ const has = (page, sel, text, timeout = 6000) => page.locator(sel, text ? { hasT
 
   await page.goto(`${ADMIN}/customers/${customer.id}`);
   check(await has(page, '.card', SHOP_EMAIL), '客户详情：显示商城账号');
-  await page.locator('.card', { hasText: '商城账号' }).getByRole('button', { name: '修改' }).click();
+  await page.locator('.card', { hasText: '商城账号' }).getByText(SHOP_EMAIL).click();
   check(await has(page, '.modal', '重置密码'), '客户详情：可重置商城密码 / 停用');
+  check(await has(page, '.card', '王会计'), '客户详情：显示子账号');
   await shot(page, 'admin-customer-portal', false);
   await page.context().close();
 }
@@ -302,6 +324,21 @@ await T('PATCH', `/admin/products/${lady.id}`, { listed: false });
 await page.goto(`${SHOP}/p/${lady.id}`);
 check(await has(page, '.alert-err', '不存在'), '下架后商城详情页打不开');
 await T('PATCH', `/admin/products/${lady.id}`, { listed: true });
+
+// 财务子账号：能看对账单，看不到购物车 / 询价，商品页不能下单；主账号能看到子账号
+await page.goto(`${SHOP}/account`);
+check(await has(page, '.panel', '王会计'), '主账号在账户页看到子账号');
+const fin = await newPage();
+await fin.goto(SHOP);
+await fin.fill('input[type=email]', FIN_EMAIL);
+await fin.fill('input[type=password]', SHOP_PASSWORD);
+await fin.click('button[type=submit]');
+await has(fin, '.hero h1', '欢迎回来');
+const finNav = await fin.locator('nav.links').innerText();
+check(finNav.includes('对账单') && !finNav.includes('购物车') && !finNav.includes('询价'), `财务子账号菜单：${finNav.replace(/\s+/g, ' ')}`);
+await fin.goto(`${SHOP}/p/${lady.id}`);
+check(await has(fin, '.buy-row', '只能查看'), '财务子账号商品页不能下单');
+await fin.context().close();
 
 // 手机宽度
 const mobile = await newPage({ width: 390, height: 844 });

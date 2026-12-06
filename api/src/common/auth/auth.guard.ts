@@ -5,8 +5,8 @@ import { APP_CONFIG, AppConfig } from '../config';
 import { DB } from '../db.module';
 import { setContextUser } from '../request-context';
 import { Db } from '../../db/client';
-import { adminUsers, buyers, customers } from '../../db/schema';
-import { AuthUser, BUYER_API, CUSTOMER_API, IS_PUBLIC, ROLES } from './decorators';
+import { adminUsers, buyers, customers, portalUsers } from '../../db/schema';
+import { AuthUser, BUYER_API, CUSTOMER_API, PORTAL_ROLES, PortalRole, IS_PUBLIC, ROLES } from './decorators';
 import { verifyToken } from './jwt';
 import { AdminRole } from './roles';
 
@@ -43,12 +43,15 @@ export class AuthGuard implements CanActivate {
     const customerApi = this.reflector.getAllAndOverride<boolean>(CUSTOMER_API, targets) ?? false;
     let user: AuthUser;
     if (customerApi) {
-      if (p.typ !== 'customer') throw new ForbiddenException({ code: 'forbidden', message: '仅限商城客户使用' });
-      const [c] = await this.db.select({ id: customers.id, name: customers.name, ver: customers.tokenVersion, email: customers.portalEmail, active: customers.portalActive })
-        .from(customers).where(eq(customers.id, p.sub));
-      if (!c || c.ver !== p.ver || !c.email) throw unauthorized('登录已失效，请重新登录');
-      if (!c.active) throw new ForbiddenException({ code: 'portal_disabled', message: '商城账号已停用，请联系客户经理' });
-      user = { type: 'customer', id: c.id, name: c.name };
+      if (p.typ !== 'portal') throw new ForbiddenException({ code: 'forbidden', message: '仅限商城客户使用' });
+      const [r] = await this.db.select({ u: portalUsers, customerName: customers.name }).from(portalUsers)
+        .innerJoin(customers, eq(customers.id, portalUsers.customerId)).where(eq(portalUsers.id, p.sub));
+      if (!r || r.u.tokenVersion !== p.ver || !r.u.active) throw unauthorized('登录已失效，请重新登录');
+      const allowed = this.reflector.getAllAndOverride<PortalRole[] | undefined>(PORTAL_ROLES, targets);
+      if (allowed?.length && r.u.role !== 'owner' && !allowed.includes(r.u.role)) {
+        throw new ForbiddenException({ code: 'portal_forbidden', message: '当前账号没有这个权限，请联系主账号' });
+      }
+      user = { type: 'customer', id: r.u.customerId, name: r.customerName, portalUser: { id: r.u.id, name: r.u.name, role: r.u.role } };
     } else if (buyerApi) {
       if (p.typ !== 'buyer') throw new ForbiddenException({ code: 'forbidden', message: '仅限买手使用' });
       const [b] = await this.db.select().from(buyers).where(eq(buyers.id, p.sub));

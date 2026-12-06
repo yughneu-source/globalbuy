@@ -4,16 +4,16 @@ import { DB } from '../../common/db.module';
 import { withLevelDefaults } from '../../domain/buyer-level';
 import { audit } from '../../common/audit';
 import { Db, DbOrTx } from '../../db/client';
-import { adminUsers, buyers, customerAddresses, customers, orders } from '../../db/schema';
+import { adminUsers, buyers, customerAddresses, customers, orders, portalUsers } from '../../db/schema';
+import { publicPortalUser } from './portal-users.service';
 import { conflict, DomainError, notFound } from '../../domain/errors';
 import { hashSecret, normalizePhone, passwordProblem } from '../../common/auth/password';
 import { assertCustomerVisible, customerScope, scopedOwnerId } from '../../common/auth/scope';
 import { contextUser } from '../../common/request-context';
 
 type CustomerRow = typeof customers.$inferSelect;
-/** 对外返回的客户资料：去掉密码哈希等登录内部字段 */
-export const publicCustomer = ({ portalPasswordHash, portalFailedLogins: _f, portalLockedUntil: _l, tokenVersion: _v, ...c }: CustomerRow) =>
-  ({ ...c, portalEnabled: Boolean(c.portalEmail && portalPasswordHash && c.portalActive) });
+/** 对外返回的客户资料（商城登录信息在 portal_users 表，单独返回） */
+export const publicCustomer = (c: CustomerRow) => c;
 
 @Injectable()
 export class PartiesService {
@@ -49,7 +49,8 @@ export class PartiesService {
     const c = await this.visibleCustomer(id, db);
     const addresses = await db.select().from(customerAddresses).where(eq(customerAddresses.customerId, id));
     const [owner] = c.ownerId ? await db.select({ name: adminUsers.name }).from(adminUsers).where(eq(adminUsers.id, c.ownerId)) : [];
-    return { ...publicCustomer(c), ownerName: owner?.name ?? null, addresses };
+    const accounts = await db.select().from(portalUsers).where(eq(portalUsers.customerId, id)).orderBy(portalUsers.id);
+    return { ...publicCustomer(c), ownerName: owner?.name ?? null, addresses, portalUsers: accounts.map(publicPortalUser) };
   }
 
   /** 客服 / 客户经理新建的客户默认由自己负责 */
@@ -90,35 +91,6 @@ export class PartiesService {
     if (!a.roles.some((r) => ['cs', 'wholesale_manager', 'super_admin'].includes(r))) {
       throw new DomainError('bad_owner', '负责人需要是客服或批发客户经理');
     }
-  }
-
-  /**
-   * 开通 / 修改商城账号：登录邮箱 + 初始密码（由客户经理告知客户，客户登录后可自行修改）。
-   * 改密码或停用后，该客户已有的登录全部失效。
-   */
-  async setPortalAccount(id: number, input: { email?: string; password?: string; active?: boolean }) {
-    const c = await this.visibleCustomer(id);
-    const set: Partial<typeof customers.$inferInsert> = {};
-    const email = input.email?.trim().toLowerCase();
-    if (email && email !== c.portalEmail) {
-      const [dup] = await this.db.select({ id: customers.id }).from(customers).where(eq(customers.portalEmail, email));
-      if (dup) throw conflict('email_taken', '该邮箱已被其他客户用作商城账号');
-      set.portalEmail = email;
-    }
-    if (input.password) {
-      const problem = passwordProblem(input.password);
-      if (problem) throw new DomainError('weak_password', problem);
-      set.portalPasswordHash = await hashSecret(input.password);
-      set.portalFailedLogins = 0;
-      set.portalLockedUntil = null;
-    }
-    if (input.active !== undefined) set.portalActive = input.active;
-    if (!(set.portalEmail ?? c.portalEmail)) throw new DomainError('portal_email_required', '请填写登录邮箱');
-    if (!(set.portalPasswordHash ?? c.portalPasswordHash)) throw new DomainError('portal_password_required', '首次开通需要设置初始密码');
-    if (input.password || input.active === false) set.tokenVersion = c.tokenVersion + 1;
-    const [row] = Object.keys(set).length ? await this.db.update(customers).set(set).where(eq(customers.id, id)).returning() : [c];
-    await audit(this.db, 'customer', id, 'portal_account_changed', { email: row.portalEmail, active: row.portalActive, passwordReset: Boolean(input.password) });
-    return publicCustomer(row);
   }
 
   async addAddress(customerId: number, a: Omit<typeof customerAddresses.$inferInsert, 'customerId'>) {

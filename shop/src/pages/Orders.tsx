@@ -39,7 +39,7 @@ export function Orders() {
 export function OrderDetail() {
   const id = Number(useParams().id);
   const loc = useLocation();
-  const { refresh } = useAuth();
+  const { refresh, can } = useAuth();
   const { data: o, error, reload } = useLoad(() => api.get<OrderFull>(`/shop/orders/${id}`), [id]);
   const { run, busy } = useAction();
   const notice = (loc.state as { notice?: string } | null)?.notice;
@@ -55,8 +55,8 @@ export function OrderDetail() {
     <div className="page">
       <div className="crumbs"><Link to="/orders">我的订单</Link> / <span>{o.orderNo}</span></div>
       <div className="page-head">
-        <div><h1>{o.orderNo} <StatusTag map={ORDER_STATUS} value={o.status} /></h1><p className="muted">{dt(o.createdAt)} 下单 · {PAY_MODE[o.payMode]}{o.route ? ` · ${ROUTE[o.route]}` : ''}</p></div>
-        {['quoting', 'pending_payment'].includes(o.status) && <Btn disabled={busy} onClick={cancel}>取消订单</Btn>}
+        <div><h1>{o.orderNo} <StatusTag map={ORDER_STATUS} value={o.status} /></h1><p className="muted">{dt(o.createdAt)} {o.placedByName ? `${o.placedByName} ` : ''}下单 · {PAY_MODE[o.payMode]}{o.route ? ` · ${ROUTE[o.route]}` : ''}</p></div>
+        {['quoting', 'pending_payment'].includes(o.status) && can('orderer') && <Btn disabled={busy} onClick={cancel}>取消订单</Btn>}
       </div>
       {notice && <Note tone="ok">{notice}</Note>}
       {o.status === 'quoting' && !notice && <Note tone="warn">订单等待客户经理确认，确认后会通知你。</Note>}

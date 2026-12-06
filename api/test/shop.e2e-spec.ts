@@ -133,13 +133,15 @@ describe('商城账号', () => {
     const pending = await t.call('get', `/admin/credit-requests?status=pending&customerId=${c.cust}`, tok.finance);
     expect(pending).toMatchObject([{ requestedLimit: 1_500_000, currentLimit: 0, needsSuperAdmin: false }]);
     await t.call('post', `/admin/credit-requests/${pending[0].id}/decide`, tok.finance, { approve: true });
-    await t.call('post', `/admin/customers/${c.cust}/portal-account`, tok.wholesale_manager, { email: 'shop@example.com' }, 400);
-    await t.call('post', `/admin/customers/${c.cust}/portal-account`, tok.wholesale_manager, { email: 'shop@example.com', password: 'short' }, 400);
-    await t.call('post', `/admin/customers/${c.cust}/portal-account`, tok.finance, { email: 'shop@example.com', password: 'Shoppass123' }, 403);
-    const r = await t.call('post', `/admin/customers/${c.cust}/portal-account`, tok.wholesale_manager, { email: 'Shop@Example.com', password: 'Shoppass123' });
-    expect(r).toMatchObject({ portalEmail: 'shop@example.com', portalEnabled: true });
-    await t.call('post', `/admin/customers/${c.other}/portal-account`, tok.wholesale_manager, { email: 'shop@example.com', password: 'Otherpass123' }, 409);
-    await t.call('post', `/admin/customers/${c.other}/portal-account`, tok.wholesale_manager, { email: 'other@example.com', password: 'Otherpass123' });
+    const acct = (b: object) => ({ name: '张经理', role: 'owner', ...b });
+    await t.call('post', `/admin/customers/${c.cust}/portal-users`, tok.wholesale_manager, acct({ email: 'shop@example.com' }), 400);
+    await t.call('post', `/admin/customers/${c.cust}/portal-users`, tok.wholesale_manager, acct({ email: 'shop@example.com', password: 'short' }), 400);
+    await t.call('post', `/admin/customers/${c.cust}/portal-users`, tok.finance, acct({ email: 'shop@example.com', password: 'Shoppass123' }), 403);
+    const r = await t.call('post', `/admin/customers/${c.cust}/portal-users`, tok.wholesale_manager, acct({ email: 'Shop@Example.com', password: 'Shoppass123' }));
+    expect(r).toMatchObject({ email: 'shop@example.com', role: 'owner', active: true, customerId: c.cust });
+    await t.call('post', `/admin/customers/${c.other}/portal-users`, tok.wholesale_manager, acct({ email: 'shop@example.com', password: 'Otherpass123' }), 409);
+    c.otherOwner = (await t.call('post', `/admin/customers/${c.other}/portal-users`, tok.wholesale_manager, acct({ email: 'other@example.com', password: 'Otherpass123' }))).id;
+    expect((await t.call('get', `/admin/customers/${c.cust}`, tok.wholesale_manager)).portalUsers).toMatchObject([{ email: 'shop@example.com' }]);
     for (const body of [r, await t.call('get', `/admin/customers/${c.cust}`, tok.wholesale_manager), (await t.call('get', '/admin/customers', tok.wholesale_manager))[0]]) {
       expect(JSON.stringify(body)).not.toMatch(/passwordHash|scrypt|tokenVersion/i);
     }
@@ -150,6 +152,7 @@ describe('商城账号', () => {
     const login = await t.call('post', '/auth/customer/login', null, { email: 'shop@example.com', password: 'Shoppass123' });
     tok.shop = login.token;
     expect(login.customer).toMatchObject({ id: c.cust, type: 'wholesale' });
+    expect(login.user).toMatchObject({ name: '张经理', role: 'owner' });
     tok.otherShop = (await t.call('post', '/auth/customer/login', null, { email: 'other@example.com', password: 'Otherpass123' })).token;
 
     await t.call('get', '/shop/me', null, undefined, 401);
@@ -159,10 +162,13 @@ describe('商城账号', () => {
     const me = await t.call('get', '/shop/me', tok.shop);
     expect(me).toMatchObject({ name: '上海某买手店', credit: { creditLimit: 1_500_000, used: 0, available: 1_500_000 } });
 
-    await t.call('post', `/admin/customers/${c.other}/portal-account`, tok.wholesale_manager, { active: false });
+    await t.call('patch', `/admin/portal-users/${c.otherOwner}`, tok.wholesale_manager, { active: false }, 400); // 最后一个主账号不能停用
+    const spare = await t.call('post', `/admin/customers/${c.other}/portal-users`, tok.wholesale_manager, { name: '备用', email: 'spare@example.com', role: 'owner', password: 'Sparepass123' });
+    await t.call('patch', `/admin/portal-users/${c.otherOwner}`, tok.wholesale_manager, { active: false });
     await t.call('get', '/shop/me', tok.otherShop, undefined, 401);
     await t.call('post', '/auth/customer/login', null, { email: 'other@example.com', password: 'Otherpass123' }, 401);
-    await t.call('post', `/admin/customers/${c.other}/portal-account`, tok.wholesale_manager, { active: true });
+    await t.call('patch', `/admin/portal-users/${c.otherOwner}`, tok.wholesale_manager, { active: true });
+    await t.call('patch', `/admin/portal-users/${spare.id}`, tok.wholesale_manager, { active: false });
     tok.otherShop = (await t.call('post', '/auth/customer/login', null, { email: 'other@example.com', password: 'Otherpass123' })).token;
   });
 
@@ -222,6 +228,34 @@ describe('商城浏览', () => {
   });
 });
 
+describe('子账号', () => {
+  it('主账号开子账号；下单员不能看对账单，财务不能下单；子账号不能管账号', async () => {
+    const orderer = await t.call('post', '/shop/users', tok.shop, { name: '小李', email: 'li@example.com', role: 'orderer', password: 'Lipass123456' });
+    await t.call('post', '/shop/users', tok.shop, { name: '王会计', email: 'wang@example.com', role: 'finance', password: 'Wangpass1234' });
+    expect((await t.call('get', '/shop/users', tok.shop)).map((u: { role: string }) => u.role)).toEqual(['owner', 'orderer', 'finance']);
+    tok.orderer = (await t.call('post', '/auth/customer/login', null, { email: 'li@example.com', password: 'Lipass123456' })).token;
+    tok.shopFin = (await t.call('post', '/auth/customer/login', null, { email: 'wang@example.com', password: 'Wangpass1234' })).token;
+    expect((await t.call('get', '/shop/me', tok.orderer))).toMatchObject({ id: c.cust, user: { name: '小李', role: 'orderer' } });
+
+    expect((await t.call('get', '/shop/statements', tok.orderer, undefined, 403)).code).toBe('portal_forbidden');
+    await t.call('get', '/shop/statements', tok.shopFin);
+    await t.call('post', '/shop/orders', tok.shopFin, { items: [{ skuId: c.toteBlue, qty: 1 }] }, 403);
+    await t.call('post', '/shop/demands', tok.shopFin, { description: 'x' }, 403);
+    await t.call('get', '/shop/orders', tok.shopFin);
+    await t.call('get', '/shop/users', tok.orderer, undefined, 403);
+    await t.call('post', '/shop/users', tok.shopFin, { name: 'x', email: 'x@example.com', role: 'owner', password: 'Xpass1234567' }, 403);
+
+    // 主账号不能停用自己；别家的账号改不了；改角色后旧登录失效
+    const me = (await t.call('get', '/shop/me', tok.shop)).user;
+    await t.call('patch', `/shop/users/${me.id}`, tok.shop, { active: false }, 400);
+    await t.call('patch', `/shop/users/${c.otherOwner}`, tok.shop, { active: false }, 404);
+    await t.call('patch', `/shop/users/${orderer.id}`, tok.shop, { role: 'finance' });
+    await t.call('get', '/shop/me', tok.orderer, undefined, 401);
+    await t.call('patch', `/shop/users/${orderer.id}`, tok.shop, { role: 'orderer' });
+    tok.orderer = (await t.call('post', '/auth/customer/login', null, { email: 'li@example.com', password: 'Lipass123456' })).token;
+  });
+});
+
 describe('商城下单', () => {
   it('授信客户：系统算价，额度内自动进入采购', async () => {
     await t.call('post', '/shop/orders', tok.shop, { items: [{ skuId: c.toteBlue, qty: 1, unitPrice: 1 }] }, 201); // 多传的价格字段被忽略
@@ -240,11 +274,12 @@ describe('商城下单', () => {
   });
 
   it('额度不够时停在待付款并提示；可自行取消', async () => {
-    const o = await t.call('post', '/shop/orders', tok.shop, { items: [{ skuId: c.toteBlue, qty: 2 }, { skuId: c.toteBeige, qty: 1 }, { skuId: c.toteBlue, qty: 1 }] });
-    expect(o).toMatchObject({ status: 'pending_payment', goodsAmount: 477_000 * 3 + 468_000 });
+    const o = await t.call('post', '/shop/orders', tok.orderer, { items: [{ skuId: c.toteBlue, qty: 2 }, { skuId: c.toteBeige, qty: 1 }, { skuId: c.toteBlue, qty: 1 }] });
+    expect(o).toMatchObject({ status: 'pending_payment', goodsAmount: 477_000 * 3 + 468_000, placedByName: '小李' }); // 下单员下的单
     expect(o.items).toHaveLength(2);        // 同一规格合并
     expect(o.notice).toContain('授信额度不足');
-    expect((await t.call('post', `/shop/orders/${o.id}/cancel`, tok.shop, {})).status).toBe('cancelled');
+    await t.call('post', `/shop/orders/${o.id}/cancel`, tok.shopFin, {}, 403);
+    expect((await t.call('post', `/shop/orders/${o.id}/cancel`, tok.orderer, {})).status).toBe('cancelled');
     await t.call('post', `/shop/orders/${c.order1}/cancel`, tok.shop, {}, 409);   // 已开始采购的不能自己取消
   });
 

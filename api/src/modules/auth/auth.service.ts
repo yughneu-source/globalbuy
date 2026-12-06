@@ -7,7 +7,7 @@ import { AdminRole } from '../../common/auth/roles';
 import { APP_CONFIG, AppConfig } from '../../common/config';
 import { DB } from '../../common/db.module';
 import { Db } from '../../db/client';
-import { adminUsers, buyers, customers, loginCodes } from '../../db/schema';
+import { adminUsers, buyers, customers, loginCodes, portalUsers } from '../../db/schema';
 import { conflict, DomainError, notFound } from '../../domain/errors';
 import { SmsSender } from './sms';
 
@@ -65,42 +65,46 @@ export class AuthService {
 
   // ---------- 商城客户 ----------
 
+  /** 商城账号登录（主账号 / 子账号）；令牌类型 portal，sub = 商城账号 id */
   async customerLogin(emailRaw: string, password: string) {
     const email = emailRaw.trim().toLowerCase();
-    const [c] = await this.db.select().from(customers).where(eq(customers.portalEmail, email));
-    if (!c || !c.portalPasswordHash) { await hashSecret(password); throw bad('邮箱或密码错误'); }
-    if (!c.portalActive) throw bad('商城账号已停用，请联系客户经理');
-    if (c.portalLockedUntil && c.portalLockedUntil > new Date()) {
-      throw bad(`连续输错次数过多，请 ${Math.ceil((c.portalLockedUntil.getTime() - Date.now()) / 60000)} 分钟后再试`);
+    const [row] = await this.db.select({ u: portalUsers, c: customers }).from(portalUsers)
+      .innerJoin(customers, eq(customers.id, portalUsers.customerId)).where(eq(portalUsers.email, email));
+    if (!row) { await hashSecret(password); throw bad('邮箱或密码错误'); }
+    const { u, c } = row;
+    if (!u.active) throw bad('商城账号已停用，请联系主账号或客户经理');
+    if (u.lockedUntil && u.lockedUntil > new Date()) {
+      throw bad(`连续输错次数过多，请 ${Math.ceil((u.lockedUntil.getTime() - Date.now()) / 60000)} 分钟后再试`);
     }
-    if (!(await verifySecret(password, c.portalPasswordHash))) {
-      const failed = c.portalFailedLogins + 1;
+    if (!(await verifySecret(password, u.passwordHash))) {
+      const failed = u.failedLogins + 1;
       const lock = failed >= MAX_FAILED_LOGINS;
-      await this.db.update(customers).set({
-        portalFailedLogins: lock ? 0 : failed,
-        portalLockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60000) : c.portalLockedUntil,
-      }).where(eq(customers.id, c.id));
+      await this.db.update(portalUsers).set({
+        failedLogins: lock ? 0 : failed,
+        lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60000) : u.lockedUntil,
+      }).where(eq(portalUsers.id, u.id));
       throw bad(lock ? `连续输错 ${MAX_FAILED_LOGINS} 次，账号锁定 ${LOCK_MINUTES} 分钟` : '邮箱或密码错误');
     }
-    await this.db.update(customers).set({ portalFailedLogins: 0, portalLockedUntil: null, portalLastLoginAt: new Date() }).where(eq(customers.id, c.id));
-    await audit(this.db, 'customer', c.id, 'portal_login', undefined, { type: 'customer', id: c.id });
+    await this.db.update(portalUsers).set({ failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(portalUsers.id, u.id));
+    await audit(this.db, 'portal_user', u.id, 'login', { customerId: c.id }, { type: 'customer', id: c.id });
     return {
-      token: signToken({ sub: c.id, typ: 'customer', ver: c.tokenVersion }, this.cfg.jwtSecret, this.cfg.customerTokenTtl),
+      token: signToken({ sub: u.id, typ: 'portal', ver: u.tokenVersion }, this.cfg.jwtSecret, this.cfg.customerTokenTtl),
       expiresIn: this.cfg.customerTokenTtl,
       customer: { id: c.id, name: c.name, companyName: c.companyName, type: c.type, level: c.level },
+      user: { id: u.id, name: u.name, email: u.email, role: u.role },
     };
   }
 
-  async customerChangePassword(customerId: number, oldPassword: string, newPassword: string) {
-    const [c] = await this.db.select().from(customers).where(eq(customers.id, customerId));
-    if (!c?.portalPasswordHash || !(await verifySecret(oldPassword, c.portalPasswordHash))) throw new DomainError('wrong_password', '原密码错误');
+  async customerChangePassword(portalUserId: number, oldPassword: string, newPassword: string) {
+    const [u] = await this.db.select().from(portalUsers).where(eq(portalUsers.id, portalUserId));
+    if (!u || !(await verifySecret(oldPassword, u.passwordHash))) throw new DomainError('wrong_password', '原密码错误');
     const problem = passwordProblem(newPassword);
     if (problem) throw new DomainError('weak_password', problem);
-    const tokenVersion = c.tokenVersion + 1;
-    await this.db.update(customers).set({ portalPasswordHash: await hashSecret(newPassword), tokenVersion }).where(eq(customers.id, c.id));
-    await audit(this.db, 'customer', c.id, 'portal_password_changed');
+    const tokenVersion = u.tokenVersion + 1;
+    await this.db.update(portalUsers).set({ passwordHash: await hashSecret(newPassword), tokenVersion }).where(eq(portalUsers.id, u.id));
+    await audit(this.db, 'portal_user', u.id, 'password_changed', undefined, { type: 'customer', id: u.customerId });
     // 其他设备上的登录失效；当前设备换一个新令牌继续用
-    return { ok: true, token: signToken({ sub: c.id, typ: 'customer', ver: tokenVersion }, this.cfg.jwtSecret, this.cfg.customerTokenTtl) };
+    return { ok: true, token: signToken({ sub: u.id, typ: 'portal', ver: tokenVersion }, this.cfg.jwtSecret, this.cfg.customerTokenTtl) };
   }
 
   async changePassword(adminId: number, oldPassword: string, newPassword: string) {

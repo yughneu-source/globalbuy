@@ -44,6 +44,7 @@ export const taskStatus = pgEnum('task_status', [
 export const dispatchMode = pgEnum('dispatch_mode', ['grab', 'assign', 'directed']);
 export const shipRoute = pgEnum('ship_route', ['jp_direct', 'cbec', 'hk_transit']);
 export const taxStatus = pgEnum('tax_status', ['pending_docs', 'ready', 'filed', 'refunded', 'rejected']);
+export const portalRole = pgEnum('portal_role', ['owner', 'orderer', 'finance']);
 export const creditRequestStatus = pgEnum('credit_request_status', ['pending', 'approved', 'rejected', 'cancelled']);
 export const demandStatus = pgEnum('demand_status', ['open', 'quoted', 'waiting', 'ordered', 'closed']);
 export const settlementKind = pgEnum('settlement_kind', ['buyer_commission', 'wholesale_statement']);
@@ -215,17 +216,28 @@ export const customers = pgTable('customers', {
   deposit: yen('deposit').notNull().default(0),
   source: text('source'),
   ownerId: ref('owner_id').references(() => adminUsers.id), // 负责的客服 / 客户经理；空 = 公共池
-  // 商城登录（同行批发门户）：未设置邮箱 = 未开通
-  portalEmail: text('portal_email').unique(),
-  portalPasswordHash: text('portal_password_hash'),
-  portalActive: boolean('portal_active').notNull().default(true),
-  portalFailedLogins: integer('portal_failed_logins').notNull().default(0),
-  portalLockedUntil: ts('portal_locked_until'),
-  portalLastLoginAt: ts('portal_last_login_at'),
-  tokenVersion: integer('token_version').notNull().default(0),
   createdAt: createdAt(),
 });
 
+
+/**
+ * 商城账号（同行批发门户）：一个客户可有多个登录账号。
+ *  owner 主账号：全部功能，可管理子账号；orderer 下单员：看货、下单、询价，不看对账单；finance 财务：看订单和对账单，不能下单
+ */
+export const portalUsers = pgTable('portal_users', {
+  id: id(),
+  customerId: ref('customer_id').notNull().references(() => customers.id),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  role: portalRole('role').notNull().default('orderer'),
+  active: boolean('active').notNull().default(true),
+  failedLogins: integer('failed_logins').notNull().default(0),
+  lockedUntil: ts('locked_until'),
+  lastLoginAt: ts('last_login_at'),
+  tokenVersion: integer('token_version').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [index('portal_users_customer_idx').on(t.customerId)]);
 
 /** 授信额度调整申请：额度 ≤ 审批线（默认 200 万日元）由财务批准，超过需超级管理员；申请人不能自己批 */
 export const creditRequests = pgTable('credit_requests', {
@@ -298,6 +310,7 @@ export const orders = pgTable('orders', {
   route: shipRoute('route'),
   addressId: ref('address_id').references(() => customerAddresses.id),
   needsReview: boolean('needs_review').notNull().default(false),
+  placedBy: ref('placed_by').references(() => portalUsers.id), // 商城下单时的子账号
   remark: text('remark'),
   createdAt: createdAt(),
   updatedAt: ts('updated_at').notNull().defaultNow(),

@@ -5,8 +5,7 @@ import { todayJst } from '../../common/util';
 import { Db } from '../../db/client';
 import {
   brands, categories, customerAddresses, customers, demandRequests, inbounds, orderItems, orders, payments, priceRules, products,
-  purchaseRecords, shipmentItems, shipments, skus,
-} from '../../db/schema';
+  purchaseRecords, shipmentItems, shipments, skus, portalUsers } from '../../db/schema';
 import { DomainError, notFound } from '../../domain/errors';
 import { resolvePriceRule, unitPrice } from '../../domain/pricing';
 import { DemandsService } from '../demands/demands.service';
@@ -176,10 +175,12 @@ export class ShopService {
 
   // ---------- 账户 ----------
 
-  async me(customerId: number) {
+  async me(customerId: number, user?: { id: number; name: string; role: string }) {
     const c = await this.parties.getCustomer(customerId);
+    const account = c.portalUsers.find((u) => u.id === user?.id);
     return {
-      id: c.id, name: c.name, companyName: c.companyName, type: c.type, level: c.level, phone: c.phone, email: c.portalEmail,
+      id: c.id, name: c.name, companyName: c.companyName, type: c.type, level: c.level, phone: c.phone, email: account?.email ?? null,
+      user: account ? { id: account.id, name: account.name, email: account.email, role: account.role } : null,
       currency: c.currency, deposit: c.deposit, addresses: c.addresses, credit: await this.parties.creditUsage(customerId),
     };
   }
@@ -194,7 +195,7 @@ export class ShopService {
    * 商城下单：价格一律由系统按报价规则计算（客户不能传价格）。
    * 授信客户在额度内直接进入采购；额度不够或利润需审核的订单停在待付款 / 待确认，由客户经理跟进。
    */
-  async createOrder(customerId: number, input: ShopOrderInput) {
+  async createOrder(customerId: number, input: ShopOrderInput, placedBy?: number) {
     const c = await this.customer(customerId);
     const merged = new Map<number, number>();
     for (const it of input.items) merged.set(it.skuId, (merged.get(it.skuId) ?? 0) + it.qty);
@@ -214,7 +215,7 @@ export class ShopService {
     }
     const payMode = input.payMode ?? (c.type === 'wholesale' && c.creditLimit > 0 ? 'credit' : 'full');
     const order = await this.orders.create({
-      customerId, channel: 'wholesale_portal', payMode, route: input.route, addressId: input.addressId, remark: input.remark,
+      customerId, channel: 'wholesale_portal', payMode, route: input.route, addressId: input.addressId, remark: input.remark, placedBy,
       items: ids.map((skuId) => ({ skuId, qty: merged.get(skuId)! })),
     });
     return this.afterCreate(customerId, order.id, order.status, payMode);
@@ -266,7 +267,9 @@ export class ShopService {
       .innerJoin(purchaseRecords, eq(purchaseRecords.id, inbounds.purchaseRecordId))
       .innerJoin(orderItems, eq(orderItems.id, purchaseRecords.orderItemId)).where(eq(orderItems.orderId, id));
     const [address] = o.addressId ? await this.db.select().from(customerAddresses).where(eq(customerAddresses.id, o.addressId)) : [];
+    const [placer] = o.placedBy ? await this.db.select({ name: portalUsers.name }).from(portalUsers).where(eq(portalUsers.id, o.placedBy)) : [];
     return {
+      placedByName: placer?.name ?? null,
       id: o.id, orderNo: o.orderNo, status: o.status, goodsAmount: o.goodsAmount, shippingFee: o.shippingFee, paidJpy: o.paidJpy,
       shippingPaidJpy: o.shippingPaidJpy, payMode: o.payMode, route: o.route, remark: o.remark, createdAt: o.createdAt,
       address: address ?? null, items, payments: pays, shipments: ships,

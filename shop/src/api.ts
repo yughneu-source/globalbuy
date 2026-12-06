@@ -35,6 +35,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   get: <T = unknown>(p: string) => request<T>('GET', p),
   post: <T = unknown>(p: string, b: unknown = {}) => request<T>('POST', p, b),
+  patch: <T = unknown>(p: string, b: unknown = {}) => request<T>('PATCH', p, b),
 };
 
 /** 查询参数：去掉空值 */

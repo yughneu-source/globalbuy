@@ -1,6 +1,9 @@
 /** 商城接口返回的数据结构 */
+/** 主账号 owner：全部功能；下单员 orderer：看货、下单、询价；财务 finance：看订单和对账单 */
+export type PortalRole = 'owner' | 'orderer' | 'finance';
 export interface Me {
   id: number; name: string; companyName: string | null; type: string; level: string; phone: string | null; email: string | null;
+  user: { id: number; name: string; email: string; role: PortalRole } | null;
   currency: string; deposit: number; addresses: Address[]; credit: { creditLimit: number; used: number; available: number };
 }
 export interface Address { id: number; country: string; recipient: string; phone: string; address: string; isDefault: boolean }
@@ -25,7 +28,7 @@ export interface OrderRow {
 }
 export interface OrderFull {
   id: number; orderNo: string; status: string; goodsAmount: number; shippingFee: number; paidJpy: number; shippingPaidJpy: number; payMode: string;
-  route: string | null; remark: string | null; createdAt: string; address: Address | null; notice?: string | null;
+  route: string | null; remark: string | null; createdAt: string; placedByName: string | null; address: Address | null; notice?: string | null;
   items: { id: number; description: string; qty: number; listPrice: number; unitPrice: number; status: string; brandName: string; productId: number | null; image: string | null }[];
   payments: { id: number; method: string; amountJpy: number; purpose: string; paidAt: string }[];
   shipments: { id: number; shipmentNo: string; route: string; carrier: string; trackingNo: string | null; shippedAt: string; deliveredAt: string | null }[];

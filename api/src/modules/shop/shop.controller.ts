@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { CustomerApi, CustomerId } from '../../common/auth/decorators';
+import { CustomerApi, CustomerId, PortalRoles, PortalUser } from '../../common/auth/decorators';
+import { portalUserSchema, PortalUsersService } from '../parties/portal-users.service';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { PRODUCT_TAGS } from '../../domain/import';
 import { AuthService } from '../auth/auth.service';
@@ -27,20 +28,21 @@ const listQuery = z.object({
   q: z.string().trim().max(60), minPrice: z.coerce.number().int().positive(), maxPrice: z.coerce.number().int().positive(),
   sort: z.enum(['new', 'price_asc', 'price_desc']), page: z.coerce.number().int().positive(), pageSize: z.coerce.number().int().positive(),
 }).partial();
+type PU = { id: number; name: string; role: 'owner' | 'orderer' | 'finance' };
 const orderStatus = z.enum(['quoting', 'pending_payment', 'paid', 'purchasing', 'purchased', 'inbound', 'shipped', 'delivered', 'completed', 'cancelled']);
 
 /** 同行商城接口：全部需要客户令牌；数据一律限定为当前登录客户自己的 */
 @Controller('shop')
 @CustomerApi()
 export class ShopController {
-  constructor(private readonly svc: ShopService, private readonly auth: AuthService) {}
+  constructor(private readonly svc: ShopService, private readonly auth: AuthService, private readonly accounts: PortalUsersService) {}
 
-  @Get('me') me(@CustomerId() cid: number) { return this.svc.me(cid); }
-  @Post('password') password(@CustomerId() cid: number,
+  @Get('me') me(@CustomerId() cid: number, @PortalUser() pu: PU) { return this.svc.me(cid, pu); }
+  @Post('password') password(@PortalUser() pu: PU,
     @Body(new ZodPipe(z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1) }))) b: { oldPassword: string; newPassword: string }) {
-    return this.auth.customerChangePassword(cid, b.oldPassword, b.newPassword);
+    return this.auth.customerChangePassword(pu.id, b.oldPassword, b.newPassword);
   }
-  @Post('addresses') addAddress(@CustomerId() cid: number, @Body(new ZodPipe(addressSchema)) a: z.infer<typeof addressSchema>) { return this.svc.addAddress(cid, a); }
+  @PortalRoles('orderer') @Post('addresses') addAddress(@CustomerId() cid: number, @Body(new ZodPipe(addressSchema)) a: z.infer<typeof addressSchema>) { return this.svc.addAddress(cid, a); }
 
   @Get('home') home(@CustomerId() cid: number) { return this.svc.home(cid); }
   @Get('categories') categories() { return this.svc.categories(); }
@@ -51,18 +53,30 @@ export class ShopController {
   }
   @Get('products/:id') product(@CustomerId() cid: number, @Param('id', idParam) id: number) { return this.svc.getProduct(cid, id); }
 
-  @Post('orders') createOrder(@CustomerId() cid: number, @Body(new ZodPipe(orderSchema)) o: z.infer<typeof orderSchema>) { return this.svc.createOrder(cid, o); }
+  @PortalRoles('orderer') @Post('orders') createOrder(@CustomerId() cid: number, @PortalUser() pu: PU, @Body(new ZodPipe(orderSchema)) o: z.infer<typeof orderSchema>) {
+    return this.svc.createOrder(cid, o, pu.id);
+  }
   @Get('orders') orders(@CustomerId() cid: number, @Query('status') status?: string) { return this.svc.listOrders(cid, orderStatus.optional().parse(status || undefined)); }
   @Get('orders/:id') order(@CustomerId() cid: number, @Param('id', idParam) id: number) { return this.svc.getOrder(cid, id); }
-  @Post('orders/:id/cancel') cancel(@CustomerId() cid: number, @Param('id', idParam) id: number) { return this.svc.cancelOrder(cid, id); }
+  @PortalRoles('orderer') @Post('orders/:id/cancel') cancel(@CustomerId() cid: number, @Param('id', idParam) id: number) { return this.svc.cancelOrder(cid, id); }
 
-  @Get('statements') statements(@CustomerId() cid: number) { return this.svc.listStatements(cid); }
-  @Get('statements/:id') statement(@CustomerId() cid: number, @Param('id', idParam) id: number) { return this.svc.getStatement(cid, id); }
+  @PortalRoles('finance') @Get('statements') statements(@CustomerId() cid: number) { return this.svc.listStatements(cid); }
+  @PortalRoles('finance') @Get('statements/:id') statement(@CustomerId() cid: number, @Param('id', idParam) id: number) { return this.svc.getStatement(cid, id); }
 
-  @Post('demands') createDemand(@CustomerId() cid: number, @Body(new ZodPipe(demandSchema)) d: z.infer<typeof demandSchema>) { return this.svc.createDemand(cid, d); }
-  @Get('demands') demands(@CustomerId() cid: number) { return this.svc.listDemands(cid); }
-  @Post('demands/:id/accept') accept(@CustomerId() cid: number, @Param('id', idParam) id: number,
+  @PortalRoles('orderer') @Post('demands') createDemand(@CustomerId() cid: number, @Body(new ZodPipe(demandSchema)) d: z.infer<typeof demandSchema>) { return this.svc.createDemand(cid, d); }
+  @PortalRoles('orderer') @Get('demands') demands(@CustomerId() cid: number) { return this.svc.listDemands(cid); }
+  @PortalRoles('orderer') @Post('demands/:id/accept') accept(@CustomerId() cid: number, @Param('id', idParam) id: number,
     @Body(new ZodPipe(z.object({ addressId: z.number().int().positive().optional(), route: route.optional(), payMode: payMode.optional() }))) b: { addressId?: number; route?: z.infer<typeof route>; payMode?: 'full' | 'credit' }) {
     return this.svc.acceptDemand(cid, id, b);
+  }
+
+  // ---------- 子账号（仅主账号） ----------
+  @PortalRoles('owner') @Get('users') users(@CustomerId() cid: number) { return this.accounts.list(cid); }
+  @PortalRoles('owner') @Post('users') createUser(@CustomerId() cid: number, @Body(new ZodPipe(portalUserSchema)) b: z.infer<typeof portalUserSchema>) {
+    return this.accounts.create(cid, b, { type: 'customer', id: cid });
+  }
+  @PortalRoles('owner') @Patch('users/:id') updateUser(@CustomerId() cid: number, @PortalUser() pu: PU, @Param('id', idParam) id: number,
+    @Body(new ZodPipe(portalUserSchema.partial())) b: Partial<z.infer<typeof portalUserSchema>>) {
+    return this.accounts.update(id, b, { type: 'customer', id: cid }, { customerId: cid, selfId: pu.id });
   }
 }

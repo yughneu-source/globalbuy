@@ -43,8 +43,10 @@ export function Products() {
   const merch = can('merchandiser');
   const [params, setParams] = useSearchParams();
   const f = { brandId: params.get('brandId') ?? '', categoryId: params.get('categoryId') ?? '', listed: params.get('listed') ?? '', tag: params.get('tag') ?? '', q: params.get('q') ?? '', page: Number(params.get('page')) || 1 };
+  // 从当前地址栏读取筛选条件：搜索框的延时更新可能晚于其他筛选的修改，用闭包里的旧值会把它们改回去
   const set = (patch: Partial<Record<keyof typeof f, string>>) => {
-    const next = { ...f, page: '1', ...patch } as Record<string, string | number>;
+    const cur = Object.fromEntries(new URLSearchParams(window.location.search));
+    const next = { ...cur, page: '1', ...patch } as Record<string, string | number>;
     setParams(Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== '' && !(k === 'page' && String(v) === '1')).map(([k, v]) => [k, String(v)])), { replace: true });
   };
   const [q, setQ] = useState(f.q);

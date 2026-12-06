@@ -25,6 +25,7 @@ export interface CreateOrderInput {
   route?: 'jp_direct' | 'cbec' | 'hk_transit';
   addressId?: number;
   remark?: string;
+  placedBy?: number; // 商城子账号
   items: (Omit<QuoteInput, 'customerId'> & { qty: number; description?: string; demandId?: number })[];
 }
 
@@ -74,7 +75,7 @@ export class OrdersService {
 
       const [o] = await tx.insert(orders).values({
         orderNo: tempNo(), customerId: c.id, channel: input.channel, currency, fxRate, goodsAmount, payMode,
-        route: input.route ?? null, addressId: input.addressId ?? null, remark: input.remark ?? null,
+        route: input.route ?? null, addressId: input.addressId ?? null, remark: input.remark ?? null, placedBy: input.placedBy ?? null,
         needsReview, status: needsReview ? 'quoting' : 'pending_payment',
       }).returning();
       await tx.update(orders).set({ orderNo: businessNo(c.type === 'wholesale' ? 'W' : 'R', o.id) }).where(eq(orders.id, o.id));
