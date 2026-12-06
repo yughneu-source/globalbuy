@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, getTableColumns, ilike, inArray, or, sql } from 'drizzle-orm';
 import { audit } from '../../common/audit';
+import { assertCustomerVisible, blank, byCustomerScope, canSeeProfit, scopedOwnerId } from '../../common/auth/scope';
 import { DB } from '../../common/db.module';
 import { businessNo, tempNo } from '../../common/util';
 import { Db, DbOrTx } from '../../db/client';
@@ -53,6 +54,7 @@ export class OrdersService {
     return run(async (tx) => {
       const [c] = await tx.select().from(customers).where(eq(customers.id, input.customerId));
       if (!c) throw notFound('客户', input.customerId);
+      assertCustomerVisible(c);
       const payMode = input.payMode ?? 'full';
       if (payMode === 'credit' && c.type !== 'wholesale') throw new DomainError('credit_not_allowed', '只有同行客户可以使用授信');
       if (input.addressId) {
@@ -97,6 +99,7 @@ export class OrdersService {
     }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId)).where(and(
       f.status ? eq(orders.status, f.status) : undefined,
       f.customerId ? eq(orders.customerId, f.customerId) : undefined,
+      byCustomerScope(orders.customerId),
       f.q ? or(ilike(orders.orderNo, `%${f.q}%`), ilike(customers.name, `%${f.q}%`)) : undefined,
     )).orderBy(desc(orders.id)).limit(500);
   }
@@ -112,12 +115,36 @@ export class OrdersService {
     }).from(buyerTasks).leftJoin(buyers, eq(buyers.id, buyerTasks.buyerId)).leftJoin(purchaseChannels, eq(purchaseChannels.id, buyerTasks.channelId))
       .where(inArray(buyerTasks.orderItemId, itemIds)).orderBy(buyerTasks.id) : [];
     const records = itemIds.length ? await db.select().from(purchaseRecords).where(inArray(purchaseRecords.orderItemId, itemIds)) : [];
-    const [customer] = await db.select({ id: customers.id, name: customers.name, type: customers.type, level: customers.level })
+    const [customer] = await db.select({ id: customers.id, name: customers.name, type: customers.type, level: customers.level, ownerId: customers.ownerId })
       .from(customers).where(eq(customers.id, o.customerId));
+    assertCustomerVisible(customer);
+    const taxChain = await this.taxChain(db, records.map((r) => r.id));
+    const full = { ...o, customer, quoteAmount: this.toQuote(o.goodsAmount, o.fxRate), items, payments: pays, tasks, purchaseRecords: records, taxChain };
+    if (canSeeProfit()) return { ...full, profit: this.profit(items, records) };
+    // 客服 / 客户经理 / 仓库：不显示采购成本、渠道、利润
     return {
-      ...o, customer, quoteAmount: this.toQuote(o.goodsAmount, o.fxRate), items, payments: pays, tasks, purchaseRecords: records,
-      taxChain: await this.taxChain(db, records.map((r) => r.id)), profit: this.profit(items, records),
+      ...full, profit: null,
+      items: items.map((i) => blank(i, ['estMargin'])),
+      tasks: tasks.map((t) => blank(t, ['budget', 'commission', 'channelName', 'channelId'])),
+      purchaseRecords: records.map((r) => blank(r, ['paidAmount', 'consumptionTax', 'channelId'])),
+      taxChain: taxChain.map((r) => blank(r, ['paidAmount', 'taxAmount'])),
     };
+  }
+
+  /** 客服 / 客户经理只能操作自己负责（或公共池）客户的订单 */
+  async assertVisible(orderId: number) {
+    if (scopedOwnerId() === null) return;
+    const [r] = await this.db.select({ ownerId: customers.ownerId }).from(orders)
+      .innerJoin(customers, eq(customers.id, orders.customerId)).where(eq(orders.id, orderId));
+    if (!r) throw notFound('订单', orderId);
+    assertCustomerVisible(r);
+  }
+
+  async assertItemVisible(itemId: number) {
+    if (scopedOwnerId() === null) return;
+    const [r] = await this.db.select({ orderId: orderItems.orderId }).from(orderItems).where(eq(orderItems.id, itemId));
+    if (!r) throw notFound('订单商品', itemId);
+    await this.assertVisible(r.orderId);
   }
 
   /** 退税单据链：每张凭证对应的入库、发货、台账状态 */

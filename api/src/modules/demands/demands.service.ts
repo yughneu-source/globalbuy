@@ -3,6 +3,7 @@ import { and, asc, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { DB } from '../../common/db.module';
 import { contextUser } from '../../common/request-context';
+import { assertCustomerVisible, blank, byCustomerScope, canSeeProfit } from '../../common/auth/scope';
 import { businessNo, tempNo } from '../../common/util';
 import { Db } from '../../db/client';
 import { brands, customers, demandRequests } from '../../db/schema';
@@ -33,6 +34,7 @@ export class DemandsService {
   async create(input: DemandInput) {
     const [c] = await this.db.select().from(customers).where(eq(customers.id, input.customerId));
     if (!c) throw notFound('客户', input.customerId);
+    assertCustomerVisible(c);
     return this.db.transaction(async (tx) => {
       const [d] = await tx.insert(demandRequests).values({
         ...input, requestNo: tempNo(), images: input.images ?? [], links: input.links ?? [], qty: input.qty ?? 1,
@@ -44,19 +46,24 @@ export class DemandsService {
   }
 
   /** 列表；waiting（排队）按登记时间先后排，方便按顺序通知 */
-  list(f: { status?: Status; customerId?: number; brandId?: number; mine?: number }) {
-    return this.view().where(and(
+  async list(f: { status?: Status; customerId?: number; brandId?: number; mine?: number }) {
+    const rows = await this.view().where(and(
+      byCustomerScope(demandRequests.customerId),
       f.status ? eq(demandRequests.status, f.status) : inArray(demandRequests.status, ['open', 'quoted', 'waiting']),
       f.customerId ? eq(demandRequests.customerId, f.customerId) : undefined,
       f.brandId ? eq(demandRequests.brandId, f.brandId) : undefined,
       f.mine ? eq(demandRequests.assigneeId, f.mine) : undefined,
     )).orderBy(f.status === 'waiting' ? asc(demandRequests.createdAt) : desc(demandRequests.id)).limit(500);
+    return rows.map((r) => this.redact(r));
   }
+
+  /** 无权看利润的员工不返回预估利润率 */
+  private redact<T extends object>(d: T): T { return canSeeProfit() ? d : blank(d, ['estMargin']); }
 
   /** 带客户名称、品牌名称（商品专员看不到客户列表，也要知道是谁要的） */
   private view() {
     return this.db.select({
-      ...getTableColumns(demandRequests), customerName: customers.name, customerType: customers.type, brandName: brands.nameZh,
+      ...getTableColumns(demandRequests), customerName: customers.name, customerType: customers.type, customerOwnerId: customers.ownerId, brandName: brands.nameZh,
     }).from(demandRequests).innerJoin(customers, eq(customers.id, demandRequests.customerId))
       .leftJoin(brands, eq(brands.id, demandRequests.brandId));
   }
@@ -64,7 +71,8 @@ export class DemandsService {
   async get(id: number) {
     const [d] = await this.view().where(eq(demandRequests.id, id));
     if (!d) throw notFound('需求单', id);
-    return d;
+    assertCustomerVisible({ ownerId: d.customerOwnerId });
+    return this.redact(d);
   }
 
   /** 认领：由当前员工负责找货报价 */
@@ -89,7 +97,7 @@ export class DemandsService {
     });
     await audit(this.db, 'demand', id, 'quoted', { unitPrice: result.unitPrice, margin: result.margin.marginRate });
     return {
-      demand: row, quote: result,
+      demand: row, quote: canSeeProfit() ? result : { ...result, channel: null, margin: null },
       overMaxPrice: d.maxPrice != null && result.unitPrice > d.maxPrice,
     };
   }

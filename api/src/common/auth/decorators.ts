@@ -16,7 +16,7 @@ export const BuyerApi = () => SetMetadata(BUYER_API, true);
 /** 商城接口：只接受客户令牌（已开通商城账号的客户） */
 export const CustomerApi = () => SetMetadata(CUSTOMER_API, true);
 
-export interface AuthUser { type: 'admin' | 'buyer' | 'customer'; id: number; role?: AdminRole; name: string }
+export interface AuthUser { type: 'admin' | 'buyer' | 'customer'; id: number; roles?: AdminRole[]; name: string }
 
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthUser => ctx.switchToHttp().getRequest().user);
 export const BuyerId = createParamDecorator((_: unknown, ctx: ExecutionContext): number => ctx.switchToHttp().getRequest().user.id);

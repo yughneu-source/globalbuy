@@ -133,7 +133,7 @@ export function DemandDetail() {
               <div className="line-row"><span>供货系数</span><b>{factor(d.priceFactor)}</b></div>
               <div className="line-row"><span>客户单价</span><b>{yen(d.unitPrice)}</b></div>
               <div className="line-row"><span>采购方式</span><b>{d.procurement ? PROCUREMENT[d.procurement] : '—'}</b></div>
-              <div className="line-row"><span>预估净利</span><b className={(d.estMargin ?? 0) < 0 ? 'bad' : 'ok'}>{pct(d.estMargin)}</b></div>
+              {d.estMargin !== null && <div className="line-row"><span>预估净利</span><b className={d.estMargin < 0 ? 'bad' : 'ok'}>{pct(d.estMargin)}</b></div>}
               <div className="line-row"><span>报价时间</span><span>{dt(d.quotedAt)}</span></div>
               {d.quoteNote && <p className="muted">{d.quoteNote}</p>}
             </>

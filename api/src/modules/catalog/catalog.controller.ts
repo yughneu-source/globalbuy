@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { canSeeProfit } from '../../common/auth/scope';
 import { Roles } from '../../common/auth/decorators';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { PRODUCT_TAGS } from '../../domain/import';
@@ -132,5 +133,9 @@ export class CatalogController {
 
   /** 报价试算：不建单，只返回报价和预估利润 */
   @Roles('cs', 'wholesale_manager', 'merchandiser', 'finance')
-  @Post('quote') quote(@Body(new ZodPipe(quoteSchema)) q: z.infer<typeof quoteSchema>) { return this.quotes.quote(q); }
+  @Post('quote') async quote(@Body(new ZodPipe(quoteSchema)) q: z.infer<typeof quoteSchema>) {
+    const r = await this.quotes.quote(q);
+    // 无权看利润的员工只看到报价和"是否低于利润下限"
+    return canSeeProfit() ? r : { ...r, channel: null, margin: null };
+  }
 }

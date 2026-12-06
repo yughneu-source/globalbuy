@@ -39,7 +39,7 @@ export function Dashboard() {
       case 'receipt_flagged': return ['凭证有问题', 'amber', a.description,
         [a.flags.map((f) => RECEIPT_FLAG[f] ?? f).join('、'), a.diff && a.diff > 0 ? `超预算 ${yen(a.diff)}` : ''].filter(Boolean).join(' · '), '核验'];
       case 'directed_waiting': return ['C 类待定向', 'blue', a.description, `预算 ${yen(a.budget)}，需资深买手`, '指派'];
-      case 'order_review': return ['利润低于下限', 'amber', a.description, `${a.customerName} · 预估净利 ${pct(a.margin)}`, '审核'];
+      case 'order_review': return ['利润低于下限', 'amber', a.description, a.margin === null ? a.customerName : `${a.customerName} · 预估净利 ${pct(a.margin)}`, '审核'];
       case 'shipment_docs': return ['缺出口单据', 'red', `${a.itemCount} 件商品`,
         `${dt(a.shippedAt)} 发货，未登记${[a.missingExport && '出口许可书', a.missingTracking && '运单号'].filter(Boolean).join('、')}`, '补录'];
     }

@@ -12,6 +12,11 @@ const http = () => t.http();
 const api = (p: string) => `/api${p}`;
 const post = (p: string, body: unknown, expectStatus = 201, buyerId?: number) => t.call('post', p, tokenOf(buyerId), body, expectStatus);
 const get = (p: string, buyerId?: number) => t.call('get', p, tokenOf(buyerId));
+const staffToken = async (role: string) => {
+  const email = `${role}@example.com`;
+  await t.call('post', '/admin/users', t.rootToken, { name: role, email, roles: [role], password: 'Staffpass123' });
+  return (await t.call('post', '/auth/admin/login', null, { email, password: 'Staffpass123' })).token as string;
+};
 
 beforeAll(async () => { t = await setup(); });
 afterAll(async () => { await t?.close(); });
@@ -148,9 +153,20 @@ describe('GlobalBuy M1 业务流程', () => {
     const dup = await post(`/admin/order-items/${ctx.toteItem}/redispatch`, {}, 409);
     expect(dup.code).toBe('task_exists');
 
-    const rec = await post(`/admin/order-items/${ctx.toteItem}/purchase-records`, {
-      storeName: 'ディオール 伊勢丹新宿店', paidAmount: 475_000, consumptionTax: 43_182, invoiceRegNo: 'T9876543210123',
-    });
+    // 员工代买：采购主管登记，必须由另一位同事核验（职责分离）
+    const lead = await staffToken('purchase_lead');
+    const fin = await staffToken('finance');
+    const receipt = { storeName: 'ディオール 伊勢丹新宿店', paidAmount: 475_000, consumptionTax: 43_182, invoiceRegNo: 'T9876543210123' };
+    const rec = await t.call('post', `/admin/order-items/${ctx.toteItem}/purchase-records`, lead, receipt);
+    expect(rec).toMatchObject({ verified: false, registeredBy: expect.any(Number) });
+    await t.call('post', `/admin/order-items/${ctx.toteItem}/purchase-records`, lead, receipt, 409); // 已有凭证待核验
+    o = await get(`/admin/orders/${ctx.order}`);
+    expect(o.items.find((i: { id: number }) => i.id === ctx.toteItem).status).toBe('purchasing');
+    const pending = await get('/admin/purchase-records/pending');
+    expect(pending.find((p: { record: { id: number } }) => p.record.id === rec.id)).toMatchObject({ registeredByName: 'purchase_lead' });
+    const selfVerify = await t.call('post', `/admin/purchase-records/${rec.id}/verify`, lead, { approve: true }, 403);
+    expect(selfVerify.code).toBe('self_verify');
+    await t.call('post', `/admin/purchase-records/${rec.id}/verify`, fin, { approve: true });
     ctx.toteRecord = rec.id;
     o = await get(`/admin/orders/${ctx.order}`);
     expect(o.status).toBe('purchased');

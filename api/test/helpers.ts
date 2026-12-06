@@ -40,7 +40,7 @@ export async function setup(overrides: Partial<AppConfig> = {}): Promise<TestCtx
   await runMigrations(dbUrl);
   const { db, pool } = createDb(dbUrl);
   await seed(db, path.join(__dirname, '../../data/brands.csv'));
-  await db.insert(adminUsers).values({ name: '超级管理员', email: ROOT_EMAIL, role: 'super_admin', passwordHash: await hashSecret(ROOT_PASSWORD) });
+  await db.insert(adminUsers).values({ name: '超级管理员', email: ROOT_EMAIL, roles: ['super_admin'], passwordHash: await hashSecret(ROOT_PASSWORD) });
   await pool.end();
 
   const cfg: AppConfig = {

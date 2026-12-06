@@ -2,7 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useState 
 import { api, setUnauthorizedHandler, tokenStore } from './api';
 
 export type Role = 'super_admin' | 'merchandiser' | 'cs' | 'wholesale_manager' | 'purchase_lead' | 'warehouse' | 'finance';
-export interface Me { id: number; name: string; email: string; role: Role }
+export interface Me { id: number; name: string; email: string; roles: Role[] }
 
 interface AuthState { me: Me | null; ready: boolean; login(email: string, password: string): Promise<void>; logout(): void; can(...roles: Role[]): boolean }
 const Ctx = createContext<AuthState>(null as unknown as AuthState);
@@ -23,8 +23,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tokenStore.set(r.token);
     setMe(r.user);
   };
-  // 与后端一致：超级管理员拥有全部权限；不传角色 = 所有员工
-  const can = (...roles: Role[]) => !!me && (me.role === 'super_admin' || roles.length === 0 || roles.includes(me.role));
+  // 与后端一致：一人可兼多个角色，权限取并集；超级管理员拥有全部权限；不传角色 = 所有员工
+  const can = (...roles: Role[]) => !!me && (me.roles.includes('super_admin') || roles.length === 0 || me.roles.some((r) => roles.includes(r)));
 
   return <Ctx.Provider value={{ me, ready, login, logout, can }}>{children}</Ctx.Provider>;
 }

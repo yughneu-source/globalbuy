@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Roles } from '../../common/auth/decorators';
 import { AuthUser, CurrentUser } from '../../common/auth/decorators';
 import { DomainError } from '../../domain/errors';
+import { hasRole } from '../../common/auth/scope';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { PartiesService } from './parties.service';
 
@@ -12,6 +13,7 @@ const customerSchema = z.object({
   type: custType, level: z.string().optional(), name: z.string().min(1), companyName: z.string().optional(),
   phone: z.string().optional(), email: z.string().optional(), currency: z.string().length(3).optional(),
   creditLimit: yen.optional(), deposit: yen.optional(), source: z.string().optional(),
+  ownerId: z.number().int().positive().nullable().optional(),
 });
 const addressSchema = z.object({
   country: z.string().length(2), recipient: z.string().min(1), phone: z.string().min(1),
@@ -28,13 +30,16 @@ const buyerSchema = z.object({
 export class PartiesController {
   constructor(private readonly svc: PartiesService) {}
 
-  @Roles('cs', 'wholesale_manager', 'finance') @Get('customers') list(@Query('type') type?: string) { return this.svc.listCustomers(custType.optional().parse(type || undefined)); }
+  @Roles('cs', 'wholesale_manager', 'finance') @Get('customers') list(@Query('type') type?: string, @Query('owner') owner?: string) {
+    return this.svc.listCustomers(custType.optional().parse(type || undefined), z.enum(['mine', 'pool']).optional().parse(owner || undefined));
+  }
+  @Roles('cs', 'wholesale_manager') @Post('customers/:id/claim') claim(@Param('id', idParam) id: number) { return this.svc.claimCustomer(id); }
   @Roles('cs', 'wholesale_manager', 'finance') @Get('customers/:id') get(@Param('id', idParam) id: number) { return this.svc.getCustomer(id); }
   @Roles('cs', 'wholesale_manager', 'finance') @Get('customers/:id/credit') credit(@Param('id', idParam) id: number) { return this.svc.creditUsage(id); }
   @Roles('cs', 'wholesale_manager') @Post('customers') create(@Body(new ZodPipe(customerSchema)) c: z.infer<typeof customerSchema>) { return this.svc.createCustomer(c); }
   @Roles('cs', 'wholesale_manager', 'finance') @Patch('customers/:id') update(@Param('id', idParam) id: number, @CurrentUser() u: AuthUser, @Body(new ZodPipe(customerSchema.partial().extend({ kycStatus: z.enum(['none', 'pending', 'verified']).optional() }))) c: Record<string, unknown>) {
     // 授信额度、保证金只能由批发客户经理 / 财务修改
-    if ((c.creditLimit !== undefined || c.deposit !== undefined) && !['super_admin', 'wholesale_manager', 'finance'].includes(u.role ?? '')) {
+    if ((c.creditLimit !== undefined || c.deposit !== undefined) && !hasRole(u, 'wholesale_manager', 'finance')) {
       throw new DomainError('forbidden_field', '只有批发客户经理或财务可以修改授信额度和保证金', 400);
     }
     return this.svc.updateCustomer(id, c);

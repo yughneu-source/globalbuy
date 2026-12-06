@@ -8,7 +8,7 @@ import { OrderRow } from './Orders';
 
 interface Customer {
   id: number; type: string; level: string; name: string; companyName: string | null; phone: string | null; email: string | null; currency: string;
-  kycStatus: string; creditLimit: number; deposit: number; source: string | null; createdAt: string;
+  kycStatus: string; creditLimit: number; deposit: number; source: string | null; createdAt: string; ownerId: number | null; ownerName: string | null;
   portalEmail: string | null; portalActive: boolean; portalEnabled: boolean; portalLastLoginAt: string | null;
 }
 interface Address { id: number; country: string; recipient: string; phone: string; address: string; isDefault: boolean }
@@ -19,15 +19,17 @@ export function Customers() {
   const { can } = useAuth();
   const [type, setType] = useState('');
   const [q, setQ] = useState('');
-  const { data, error, reload } = useLoad(() => api.get<Customer[]>(`/admin/customers${qs({ type })}`), [type]);
+  const [owner, setOwner] = useState('');
+  const { data, error, reload } = useLoad(() => api.get<Customer[]>(`/admin/customers${qs({ type, owner })}`), [type, owner]);
   const [creating, setCreating] = useState(false);
   const rows = data?.filter((c) => !q || [c.name, c.companyName, c.phone, c.email].some((s) => s?.toLowerCase().includes(q.toLowerCase())));
   return (
-    <Page title="客户" sub="同行（批发，可授信）· 零售 · 海外 三类客户共用一个客户库"
+    <Page title="客户" sub="同行（批发，可授信）· 零售 · 海外 三类客户共用一个客户库。客服 / 客户经理只看到自己负责的和公共池（未分配）的客户。"
       actions={can('cs', 'wholesale_manager') && <Btn kind="primary" onClick={() => setCreating(true)}>+ 新增客户</Btn>}>
       <Card>
         <div className="filters" style={{ marginBottom: 12 }}>
           <Select aria-label="类型" value={type} onChange={(e) => setType(e.target.value)} placeholder="全部类型" options={Object.entries(CUSTOMER_TYPE)} />
+          <Select aria-label="负责人" value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="全部负责人" options={[['mine', '我负责的'], ['pool', '公共池（未分配）']]} />
           <Input type="search" placeholder="名称 / 公司 / 电话 / 邮箱" aria-label="搜索" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
         </div>
         <ErrorBox error={error} />
@@ -44,6 +46,7 @@ export function Customers() {
             { title: '实名', render: (c) => <Tag tone={KYC[c.kycStatus]?.[1]}>{KYC[c.kycStatus]?.[0] ?? c.kycStatus}</Tag> },
             { title: '联系方式', render: (c) => c.phone ?? c.email ?? '—' },
             { title: '来源', render: (c) => c.source ?? '—' },
+            { title: '负责人', render: (c) => c.ownerName ?? <Tag>公共池</Tag> },
           ]}
         />
       </Card>
@@ -98,18 +101,22 @@ function CustomerForm({ open, customer, onClose, onDone }: { open: boolean; cust
 export function CustomerDetail() {
   const id = Number(useParams().id);
   const nav = useNavigate();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const { run, busy } = useAction();
   const { data: c, error, reload } = useLoad(() => api.get<Customer & { addresses: Address[] }>(`/admin/customers/${id}`), [id]);
   const { data: credit, reload: reloadCredit } = useLoad(() => api.get<{ creditLimit: number; used: number; available: number }>(`/admin/customers/${id}/credit`), [id]);
   const { data: orders } = useLoad(() => api.get<OrderRow[]>(`/admin/orders?customerId=${id}`), [id]);
   const { data: statements } = useLoad(() => (can('finance', 'wholesale_manager') ? api.get<{ id: number; settlementNo: string; periodFrom: string; periodTo: string; amount: number; outstanding: number; status: string }[]>(`/admin/settlements?kind=wholesale_statement&customerId=${id}`) : Promise.resolve([])), [id]);
-  const [modal, setModal] = useState<null | 'edit' | 'address' | 'portal'>(null);
+  const [modal, setModal] = useState<null | 'edit' | 'address' | 'portal' | 'owner'>(null);
   if (error) return <Page title="客户"><ErrorBox error={error} /></Page>;
   if (!c) return <Page title="客户">加载中…</Page>;
   return (
     <Page crumbs={[{ to: '/customers', label: '客户' }]} title={<>{c.name} <Tag tone="blue">{CUSTOMER_TYPE[c.type]}</Tag></>}
       sub={[c.companyName, c.phone, c.email, `创建于 ${dt(c.createdAt)}`].filter(Boolean).join(' · ')}
       actions={<>
+        {!c.ownerId && can('cs', 'wholesale_manager') && !me?.roles.includes('super_admin') &&
+          <Btn disabled={busy} onClick={() => run(() => api.post(`/admin/customers/${id}/claim`), '已认领，之后由你负责').then((x) => x && reload())}>认领</Btn>}
+        {me?.roles.includes('super_admin') && <Btn onClick={() => setModal('owner')}>指定负责人</Btn>}
         {can('cs', 'wholesale_manager', 'finance') && <Btn onClick={() => setModal('edit')}>编辑</Btn>}
         {can('cs', 'wholesale_manager') && <Btn onClick={() => setModal('address')}>+ 收货地址</Btn>}
         {can('cs', 'wholesale_manager') && <Btn kind="primary" onClick={() => nav('/orders/new')}>新建订单</Btn>}
@@ -124,7 +131,7 @@ export function CustomerDetail() {
       )}
       <div className="cols">
         <Card className="grow2" title="资料">
-          <KV cols={3} items={[['等级', c.level], ['报价币种', c.currency], ['实名', KYC[c.kycStatus]?.[0] ?? c.kycStatus], ['来源', c.source ?? '—']]} />
+          <KV cols={3} items={[['等级', c.level], ['报价币种', c.currency], ['实名', KYC[c.kycStatus]?.[0] ?? c.kycStatus], ['来源', c.source ?? '—'], ['负责人', c.ownerName ?? '公共池（未分配）']]} />
         </Card>
         <Card className="grow1" title="商城账号" extra={can('cs', 'wholesale_manager') && <Btn className="btn-sm" onClick={() => setModal('portal')}>{c.portalEmail ? '修改' : '开通'}</Btn>}>
           {c.portalEmail ? (
@@ -167,6 +174,7 @@ export function CustomerDetail() {
       )}
       <p className="muted"><Link to="/customers">← 返回客户列表</Link></p>
       <CustomerForm key={`${c.id}-${modal}`} open={modal === 'edit'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); reloadCredit(); }} />
+      <OwnerModal key={`owner-${modal}`} open={modal === 'owner'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
       <PortalModal key={`portal-${modal}`} open={modal === 'portal'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
       <AddressModal open={modal === 'address'} customerId={c.id} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
     </Page>
@@ -213,6 +221,22 @@ function PortalModal({ open, customer: c, onClose, onDone }: { open: boolean; cu
         </Field>
         {!first && <Field label="状态" hint="停用后客户立即无法登录"><Select {...f.bind('active')} options={[['1', '开通'], ['0', '停用']]} /></Field>}
       </FormGrid>
+    </Modal>
+  );
+}
+
+/** 超级管理员指定 / 转交客户负责人（只能选客服、批发客户经理）；清空 = 放回公共池 */
+function OwnerModal({ open, customer, onClose, onDone }: { open: boolean; customer: Customer; onClose(): void; onDone(): void }) {
+  const { data: users } = useLoad(() => (open ? api.get<{ id: number; name: string; roles: string[]; active: boolean }[]>('/admin/users') : Promise.resolve([])), [open]);
+  const [owner, setOwner] = useState(customer.ownerId ? String(customer.ownerId) : '');
+  const { run, busy } = useAction();
+  const options = (users ?? []).filter((u) => u.active && u.roles.some((r) => r === 'cs' || r === 'wholesale_manager')).map((u) => [String(u.id), u.name] as [string, string]);
+  return (
+    <Modal title="指定负责人" open={open} onClose={onClose} footer={<><Btn onClick={onClose}>取消</Btn>
+      <Btn kind="primary" disabled={busy} onClick={() => run(() => api.patch(`/admin/customers/${customer.id}`, { ownerId: owner ? Number(owner) : null }), '已保存').then((x) => x && onDone())}>保存</Btn></>}>
+      <Field label="负责人" hint="只有客服、批发客户经理可以负责客户；不选 = 放回公共池，所有客服可见可认领">
+        <Select value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="公共池（未分配）" options={options} />
+      </Field>
     </Modal>
   );
 }

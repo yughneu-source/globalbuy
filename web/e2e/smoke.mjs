@@ -37,7 +37,7 @@ async function seedDemo() {
   const [dior, cartier, hermes, prada] = ['Dior', 'Cartier', 'Hermès', 'Prada'].map((n) => brands.find((b) => b.nameEn.startsWith(n.slice(0, 5)))?.id ?? brand(n));
 
   for (const [role, name] of [['cs', '客服 A'], ['purchase_lead', '采购主管 B'], ['warehouse', '仓库 C'], ['finance', '财务 D'], ['wholesale_manager', '批发经理 E'], ['merchandiser', '商品专员 F']]) {
-    await T('POST', '/admin/users', { name, email: `${role}@example.com`, role, password: 'Staffpass123' });
+    await T('POST', '/admin/users', { name, email: `${role}@example.com`, roles: [role], password: 'Staffpass123' });
   }
   await T('POST', '/admin/fx-rates', { currency: 'CNY', jpyPerUnit: 21.5, markup: 0.01 });
   await T('POST', '/admin/price-rules', { brandId: dior, customerType: 'retail', priceFactor: 1.15 });

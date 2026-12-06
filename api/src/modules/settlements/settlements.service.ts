@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
+import { assertCustomerVisible, byCustomerScope, scopedOwnerId } from '../../common/auth/scope';
 import { audit } from '../../common/audit';
 import { DB } from '../../common/db.module';
 import { contextUser } from '../../common/request-context';
@@ -115,12 +116,19 @@ export class SettlementsService {
     }).from(settlements).leftJoin(buyers, eq(buyers.id, settlements.buyerId)).leftJoin(customers, eq(customers.id, settlements.customerId)).where(and(
       f.kind ? eq(settlements.kind, f.kind) : undefined, f.status ? eq(settlements.status, f.status) : undefined,
       f.buyerId ? eq(settlements.buyerId, f.buyerId) : undefined, f.customerId ? eq(settlements.customerId, f.customerId) : undefined,
+      // 只有客服 / 客户经理身份的员工：只看自己负责客户的对账单，看不到买手佣金
+      scopedOwnerId() === null ? undefined : and(eq(settlements.kind, 'wholesale_statement'), byCustomerScope(settlements.customerId)),
     )).orderBy(desc(settlements.id)).limit(500);
   }
 
   async get(id: number, db: DbOrTx = this.db) {
     const [s] = await db.select().from(settlements).where(eq(settlements.id, id));
     if (!s) throw notFound('结算单', id);
+    if (scopedOwnerId() !== null) {
+      if (!s.customerId) throw new DomainError('forbidden', '无权查看买手结算单', 403);
+      const [c] = await db.select({ ownerId: customers.ownerId }).from(customers).where(eq(customers.id, s.customerId));
+      assertCustomerVisible(c);
+    }
     const lines = await db.select().from(settlementLines).where(eq(settlementLines.settlementId, id)).orderBy(asc(settlementLines.id));
     const pays = await db.select().from(settlementPayments).where(eq(settlementPayments.settlementId, id)).orderBy(asc(settlementPayments.id));
     let party: { name: string } | undefined;

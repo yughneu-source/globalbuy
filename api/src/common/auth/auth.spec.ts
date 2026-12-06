@@ -5,8 +5,8 @@ const SECRET = 'unit-test-secret-unit-test-secret-0123';
 
 describe('jwt', () => {
   it('签发后可验证', () => {
-    const tok = signToken({ sub: 7, typ: 'admin', ver: 2, role: 'finance' }, SECRET, 60);
-    expect(verifyToken(tok, SECRET)).toMatchObject({ sub: 7, typ: 'admin', ver: 2, role: 'finance' });
+    const tok = signToken({ sub: 7, typ: 'admin', ver: 2 }, SECRET, 60);
+    expect(verifyToken(tok, SECRET)).toMatchObject({ sub: 7, typ: 'admin', ver: 2 });
   });
   it('过期、错密钥、篡改都无效', () => {
     const tok = signToken({ sub: 7, typ: 'buyer', ver: 0 }, SECRET, 60, Date.now() - 120_000);

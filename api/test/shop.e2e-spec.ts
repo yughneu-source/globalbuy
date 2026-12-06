@@ -16,7 +16,7 @@ async function sql(q: string, params: unknown[] = []) {
 
 const staff = async (role: string) => {
   const email = `${role}@example.com`;
-  await t.call('post', '/admin/users', t.rootToken, { name: role, email, role, password: 'Staffpass123' });
+  await t.call('post', '/admin/users', t.rootToken, { name: role, email, roles: [role], password: 'Staffpass123' });
   tok[role] = (await t.call('post', '/auth/admin/login', null, { email, password: 'Staffpass123' })).token;
 };
 const leaf = async (top: string, name: string) => {
@@ -136,7 +136,7 @@ describe('商城账号', () => {
     expect(r).toMatchObject({ portalEmail: 'shop@example.com', portalEnabled: true });
     await t.call('post', `/admin/customers/${c.other}/portal-account`, tok.wholesale_manager, { email: 'shop@example.com', password: 'Otherpass123' }, 409);
     await t.call('post', `/admin/customers/${c.other}/portal-account`, tok.wholesale_manager, { email: 'other@example.com', password: 'Otherpass123' });
-    for (const body of [r, await t.call('get', `/admin/customers/${c.cust}`, tok.cs), (await t.call('get', '/admin/customers', tok.cs))[0]]) {
+    for (const body of [r, await t.call('get', `/admin/customers/${c.cust}`, tok.wholesale_manager), (await t.call('get', '/admin/customers', tok.wholesale_manager))[0]]) {
       expect(JSON.stringify(body)).not.toMatch(/passwordHash|scrypt|tokenVersion/i);
     }
   });
@@ -229,7 +229,7 @@ describe('商城下单', () => {
     expect(o.orderNo).toMatch(/^W-/);
     expect(JSON.stringify(o)).not.toMatch(/margin|procurement|buyer|profit|taxChain/i);
     c.order1 = o.id;
-    const admin = await t.call('get', `/admin/orders/${o.id}`, tok.cs);
+    const admin = await t.call('get', `/admin/orders/${o.id}`, tok.wholesale_manager);
     expect(admin).toMatchObject({ channel: 'wholesale_portal' });
     expect(admin.tasks).toHaveLength(1);
     expect((await t.call('get', '/shop/me', tok.shop)).credit).toMatchObject({ used: 477_000, available: 1_023_000 });
@@ -277,10 +277,10 @@ describe('商城询价与对账单', () => {
   it('客户提交询价 → 后台报价 → 客户接受生成订单', async () => {
     const d = await t.call('post', '/shop/demands', tok.shop, { description: 'Picotin 18 金棕色 银扣', brandId: c.hermes, qty: 1, maxPrice: 600_000, links: ['https://www.hermes.com/jp/ja/'] });
     expect(d).toMatchObject({ status: 'open', qty: 1 });
-    const adminView = await t.call('get', `/admin/demands/${d.id}`, tok.cs);
+    const adminView = await t.call('get', `/admin/demands/${d.id}`, tok.wholesale_manager);
     expect(adminView).toMatchObject({ customerId: c.cust, createdBy: null });
     await t.call('post', `/shop/demands/${d.id}/accept`, tok.shop, {}, 409);      // 还没报价
-    await t.call('post', `/admin/demands/${d.id}/quote`, tok.cs, { listPrice: 500_000, unitPriceOverride: 560_000, note: '到货约 2 周' });
+    await t.call('post', `/admin/demands/${d.id}/quote`, tok.wholesale_manager, { listPrice: 500_000, unitPriceOverride: 560_000, note: '到货约 2 周' });
     const mine = await t.call('get', '/shop/demands', tok.shop);
     expect(mine[0]).toMatchObject({ status: 'quoted', unitPrice: 560_000, quoteNote: '到货约 2 周', brandName: '爱马仕' });
     expect(JSON.stringify(mine)).not.toMatch(/margin|assignee|procurement/i);

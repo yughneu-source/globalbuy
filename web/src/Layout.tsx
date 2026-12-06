@@ -24,7 +24,7 @@ export function Layout() {
         </nav>
         <div className="side-foot">
           <b>{me?.name}</b>
-          <span>{ROLE[me?.role ?? '']} · {me?.email}</span>
+          <span>{me?.roles.map((r) => ROLE[r]).join('、')} · {me?.email}</span>
           <NavLink to="/account" style={{ color: '#C9D1E0' }}>修改密码</NavLink>
           <button type="button" onClick={logout}>退出登录</button>
         </div>

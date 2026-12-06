@@ -17,7 +17,7 @@ async function sql(q: string, params: unknown[] = []) {
 
 const staff = async (role: string) => {
   const email = `${role}@example.com`;
-  await t.call('post', '/admin/users', t.rootToken, { name: role, email, role, password: 'Staffpass123' });
+  await t.call('post', '/admin/users', t.rootToken, { name: role, email, roles: [role], password: 'Staffpass123' });
   tok[role] = (await t.call('post', '/auth/admin/login', null, { email, password: 'Staffpass123' })).token;
 };
 
@@ -69,7 +69,7 @@ describe('需求单（发图找货）', () => {
     const q = await t.call('post', `/admin/demands/${d.id}/quote`, tok.cs, { skuId: c.toteSku, note: '伊势丹有货' });
     expect(q.demand).toMatchObject({ status: 'quoted', unitPrice: 450_000, listPrice: 500_000 });
     expect(q.overMaxPrice).toBe(true);
-    expect(q.quote.channel.channelName).toBe('伊势丹 新宿店');
+    expect(q.quote).toMatchObject({ channel: null, margin: null }); // 客服看不到采购渠道和利润
 
     await t.call('post', `/admin/demands/${d.id}/convert`, tok.warehouse, { payMode: 'credit' }, 403);
     const order = await t.call('post', `/admin/demands/${d.id}/convert`, tok.cs, { payMode: 'credit', route: 'hk_transit' });

@@ -20,7 +20,10 @@ const CODE_MAX_ATTEMPTS = 5;
 const bad = (message: string) => new UnauthorizedException({ code: 'login_failed', message });
 
 type AdminRow = typeof adminUsers.$inferSelect;
-const publicAdmin = (a: AdminRow) => ({ id: a.id, name: a.name, email: a.email, role: a.role, active: a.active, lastLoginAt: a.lastLoginAt, createdAt: a.createdAt });
+/** 去重、排序；超级管理员已含全部权限，不和其他角色并存 */
+const normRoles = (roles: AdminRole[]): AdminRole[] => (roles.includes('super_admin') ? ['super_admin'] : [...new Set(roles)].sort());
+
+const publicAdmin = (a: AdminRow) => ({ id: a.id, name: a.name, email: a.email, roles: a.roles, active: a.active, lastLoginAt: a.lastLoginAt, createdAt: a.createdAt });
 
 @Injectable()
 export class AuthService {
@@ -54,7 +57,7 @@ export class AuthService {
     await this.db.update(adminUsers).set({ failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(adminUsers.id, a.id));
     await audit(this.db, 'admin_user', a.id, 'login', undefined, { type: 'admin', id: a.id });
     return {
-      token: signToken({ sub: a.id, typ: 'admin', ver: a.tokenVersion, role: a.role }, this.cfg.jwtSecret, this.cfg.adminTokenTtl),
+      token: signToken({ sub: a.id, typ: 'admin', ver: a.tokenVersion }, this.cfg.jwtSecret, this.cfg.adminTokenTtl),
       expiresIn: this.cfg.adminTokenTtl,
       user: publicAdmin(a),
     };
@@ -130,28 +133,30 @@ export class AuthService {
     return this.db.select().from(adminUsers).orderBy(adminUsers.id).then((rows) => rows.map(publicAdmin));
   }
 
-  async createAdmin(input: { name: string; email: string; role: AdminRole; password: string }) {
+  async createAdmin(input: { name: string; email: string; roles: AdminRole[]; password: string }) {
     const problem = passwordProblem(input.password);
     if (problem) throw new DomainError('weak_password', problem);
     const email = input.email.trim().toLowerCase();
     const [exists] = await this.db.select().from(adminUsers).where(eq(adminUsers.email, email));
     if (exists) throw conflict('email_taken', '该邮箱已有账号');
     const [a] = await this.db.insert(adminUsers).values({
-      name: input.name, email, role: input.role, passwordHash: await hashSecret(input.password),
+      name: input.name, email, roles: normRoles(input.roles), passwordHash: await hashSecret(input.password),
     }).returning();
-    await audit(this.db, 'admin_user', a.id, 'created', { email, role: a.role });
+    await audit(this.db, 'admin_user', a.id, 'created', { email, roles: a.roles });
     return publicAdmin(a);
   }
 
   /** 改角色 / 停用 / 重置密码：都会让该员工的现有登录失效 */
-  async updateAdmin(id: number, patch: { name?: string; role?: AdminRole; active?: boolean; password?: string }, actorId: number) {
+  async updateAdmin(id: number, patch: { name?: string; roles?: AdminRole[]; active?: boolean; password?: string }, actorId: number) {
     const a = await this.getAdmin(id);
-    if (id === actorId && (patch.active === false || (patch.role && patch.role !== a.role))) {
+    const roles = patch.roles ? normRoles(patch.roles) : undefined;
+    const rolesChanged = !!roles && roles.join() !== [...a.roles].sort().join();
+    if (id === actorId && (patch.active === false || rolesChanged)) {
       throw new DomainError('cannot_change_self', '不能停用自己或修改自己的角色');
     }
     const set: Partial<typeof adminUsers.$inferInsert> = {};
     if (patch.name) set.name = patch.name;
-    if (patch.role) set.role = patch.role;
+    if (roles) set.roles = roles;
     if (patch.active !== undefined) set.active = patch.active;
     if (patch.password) {
       const problem = passwordProblem(patch.password);
@@ -159,7 +164,7 @@ export class AuthService {
       set.passwordHash = await hashSecret(patch.password);
       set.failedLogins = 0; set.lockedUntil = null;
     }
-    if (patch.role || patch.active !== undefined || patch.password) set.tokenVersion = a.tokenVersion + 1;
+    if (rolesChanged || patch.active !== undefined || patch.password) set.tokenVersion = a.tokenVersion + 1;
     const [row] = await this.db.update(adminUsers).set(set).where(eq(adminUsers.id, id)).returning();
     await audit(this.db, 'admin_user', id, 'updated', { ...patch, password: patch.password ? '***' : undefined });
     return publicAdmin(row);

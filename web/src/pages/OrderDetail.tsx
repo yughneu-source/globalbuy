@@ -32,7 +32,8 @@ interface Order {
   remark: string | null; createdAt: string; customer: { id: number; name: string; type: string; level: string };
   items: Item[]; tasks: Task[]; purchaseRecords: Record_[]; taxChain: Chain[];
   payments: { id: number; method: string; currency: string; amount: string; amountJpy: number; purpose: string; externalId: string | null; paidAt: string }[];
-  profit: { revenue: number; estimatedProfit: number; purchased: { revenue: number; purchasePaid: number; taxRefund: number; grossProfit: number } };
+  /** 只有超级管理员、财务、采购主管、商品专员能看到；其他角色为 null */
+  profit: null | { revenue: number; estimatedProfit: number; purchased: { revenue: number; purchasePaid: number; taxRefund: number; grossProfit: number } };
 }
 
 const STEPS: [string, string[]][] = [
@@ -61,6 +62,7 @@ export function OrderDetail() {
   const live = o.status !== 'cancelled';
   const commission = o.tasks.filter((t) => ['paid_unverified', 'verified', 'delivered'].includes(t.status)).reduce((s, t) => s + t.commission, 0);
   const p = o.profit;
+  const showCost = p !== null;
 
   return (
     <Page
@@ -100,9 +102,11 @@ export function OrderDetail() {
             { title: '供货系数', align: 'right', render: (i) => factor(i.priceFactor) },
             { title: '客户单价', align: 'right', render: (i) => yen(i.unitPrice) },
             { title: '数量', align: 'right', render: (i) => i.qty },
-            { title: '采购渠道', render: (i) => latestTask(i.id)?.channelName ?? recordOf(i.id)?.storeName ?? '—' },
-            { title: '采购实付', align: 'right', render: (i) => yen(recordOf(i.id)?.paidAmount) },
-            { title: '预估净利', align: 'right', render: (i) => <b className={marginTone(i.estMargin)}>{pct(i.estMargin)}</b> },
+            ...(showCost ? [
+              { title: '采购渠道', render: (i: Item) => latestTask(i.id)?.channelName ?? recordOf(i.id)?.storeName ?? '—' },
+              { title: '采购实付', align: 'right' as const, render: (i: Item) => yen(recordOf(i.id)?.paidAmount) },
+              { title: '预估净利', align: 'right' as const, render: (i: Item) => <b className={marginTone(i.estMargin)}>{pct(i.estMargin)}</b> },
+            ] : []),
             { title: '状态', render: (i) => <StatusTag map={ITEM_STATUS} value={i.status} /> },
             {
               title: '操作', render: (i) => {
@@ -149,7 +153,7 @@ export function OrderDetail() {
           )}
         </Card>
 
-        <Card className="grow1" title="本单利润">
+        {p && <Card className="grow1" title="本单利润">
           <div className="line-row"><span>客户应付（商品）</span><b>{yen(o.goodsAmount)}</b></div>
           <div className="line-row"><span>邮费（另计）</span><span>{o.shippingFee ? yen(o.shippingFee) : '未定'}</span></div>
           <div className="line-row"><span>下单时预估净利</span><b className={marginTone(p.revenue ? p.estimatedProfit / p.revenue : null)}>{yen(p.estimatedProfit)} · {pct(p.revenue ? p.estimatedProfit / p.revenue : null)}</b></div>
@@ -165,7 +169,7 @@ export function OrderDetail() {
             </>
           )}
           <p className="muted" style={{ margin: '10px 0 0', lineHeight: 1.6 }}>邮费单独结算，不计入利润。实际毛利未扣质检、资金成本。</p>
-        </Card>
+        </Card>}
       </div>
 
       <div className="cols">
@@ -287,7 +291,7 @@ function DirectPurchaseModal({ open, item, onClose, onSubmit }: { open: boolean;
         <Field label="适格请求书登记号" hint="T + 13 位数字"><Input {...f.bind('invoiceRegNo')} placeholder="T1234567890123" /></Field>
         <Field label="购买日期"><Input type="date" {...f.bind('purchasedAt')} /></Field>
       </FormGrid>
-      <p className="muted" style={{ margin: 0 }}>提交后进入凭证核验；核验通过前不会进入退税台账。</p>
+      <p className="muted" style={{ margin: 0 }}>提交后需由<b>另一位同事</b>（财务 / 采购主管）核验，核验通过后明细才算买到并进入退税台账。</p>
     </Modal>
   );
 }

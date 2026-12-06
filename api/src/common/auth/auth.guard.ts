@@ -61,10 +61,10 @@ export class AuthGuard implements CanActivate {
       if (!a || a.tokenVersion !== p.ver || !a.active) throw unauthorized('登录已失效，请重新登录');
       const roles = this.reflector.getAllAndOverride<AdminRole[] | undefined>(ROLES, targets);
       // @Roles() 不带参数：覆盖控制器上的角色限制，所有已登录员工可用
-      if (roles?.length && a.role !== 'super_admin' && !roles.includes(a.role)) {
+      if (roles?.length && !a.roles.includes('super_admin') && !a.roles.some((r) => roles.includes(r))) {
         throw new ForbiddenException({ code: 'forbidden', message: '当前角色无权执行此操作' });
       }
-      user = { type: 'admin', id: a.id, role: a.role, name: a.name };
+      user = { type: 'admin', id: a.id, roles: a.roles, name: a.name };
     }
     req.user = user;
     setContextUser(user);

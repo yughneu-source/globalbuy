@@ -5,7 +5,6 @@ export interface TokenPayload {
   sub: number;
   typ: 'admin' | 'buyer' | 'customer';
   ver: number;      // token_version：账号的版本号变化后旧令牌全部失效
-  role?: string;
   iat: number;
   exp: number;
 }

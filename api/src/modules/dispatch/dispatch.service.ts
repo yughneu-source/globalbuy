@@ -7,9 +7,11 @@ import { DB } from '../../common/db.module';
 import { businessNo, tempNo, todayJst } from '../../common/util';
 import { Db, DbOrTx } from '../../db/client';
 import {
-  brands, buyers, buyerTasks, orderItems, purchaseChannels, purchaseRecords, taxLedger,
+  adminUsers, brands, buyers, buyerTasks, orderItems, purchaseChannels, purchaseRecords, taxLedger,
 } from '../../db/schema';
 import { conflict, DomainError, notFound } from '../../domain/errors';
+import { hasRole } from '../../common/auth/scope';
+import { contextUser } from '../../common/request-context';
 import { bestChannel } from '../../domain/pricing';
 import { ACTIVE_TASK, assertTaskTransition, TaskStatus } from '../../domain/status';
 import { receiptFlags } from '../../domain/tax';
@@ -72,6 +74,9 @@ export class DispatchService {
       const [item] = await tx.select().from(orderItems).where(eq(orderItems.id, itemId));
       if (!item) throw notFound('订单明细', itemId);
       if (!['pending', 'purchasing'].includes(item.status)) throw conflict('item_not_purchasable', '该明细已买到或已取消');
+      const [waiting] = await tx.select({ id: purchaseRecords.id }).from(purchaseRecords)
+        .where(and(eq(purchaseRecords.orderItemId, itemId), eq(purchaseRecords.verified, false), sql`not ('rejected' = any(${purchaseRecords.flags}))`));
+      if (waiting) throw conflict('receipt_pending', `已有凭证 #${waiting.id} 等待核验`);
       const active = await tx.select().from(buyerTasks)
         .where(and(eq(buyerTasks.orderItemId, itemId), inArray(buyerTasks.status, ['waiting_dispatch', ...ACTIVE_TASK])));
       if (active.length) throw conflict('task_exists', `已有进行中的任务 ${active[0].taskNo}`);
@@ -277,9 +282,15 @@ export class DispatchService {
       if (!rec) throw notFound('采购凭证', recordId);
       if (rec.verified) throw conflict('already_verified', '凭证已核验');
       if (rec.flags.includes('rejected')) throw conflict('already_rejected', '凭证已驳回');
+      // 职责分离：员工登记的凭证不能由登记人自己核验（超级管理员例外，留审计记录）
+      const me = contextUser();
+      const self = !!rec.registeredBy && rec.registeredBy === me?.id;
+      if (self && !hasRole(me, 'super_admin')) throw new DomainError('self_verify', '凭证需由登记人以外的同事核验', 403);
       const task = rec.taskId ? await this.getTask(rec.taskId, tx) : null;
       if (!approve) {
-        await tx.update(purchaseRecords).set({ flags: [...rec.flags, 'rejected'] }).where(eq(purchaseRecords.id, recordId));
+        await tx.update(purchaseRecords).set({ flags: [...rec.flags, 'rejected'], verifiedBy: me?.id ?? null, verifiedAt: new Date() })
+          .where(eq(purchaseRecords.id, recordId));
+        if (!task) await setItemStatus(tx, rec.orderItemId, 'pending'); // 员工代买被驳回：明细回到待采购，可重新登记
         if (task) {
           assertTaskTransition(task.status, 'arrived');
           await tx.update(buyerTasks).set({ status: 'arrived' }).where(eq(buyerTasks.id, task.id));
@@ -291,23 +302,26 @@ export class DispatchService {
       if (rec.flags.includes('invalid_invoice_reg_no')) {
         throw new DomainError('invalid_invoice_reg_no', '适格请求书登记号无效，无法用于退税，请驳回后让买手补正');
       }
-      await this.markPurchased(tx, rec);
+      await this.markPurchased(tx, rec, me?.id);
       if (task) {
         assertTaskTransition(task.status, 'verified');
         await tx.update(buyerTasks).set({ status: 'verified' }).where(eq(buyerTasks.id, task.id));
         await logTask(tx, task.id, task.status, 'verified', { type: 'admin' }, note);
       }
-      await audit(tx, 'purchase_record', recordId, 'verified', { note, flags: rec.flags });
+      await audit(tx, 'purchase_record', recordId, self ? 'self_verified' : 'verified', { note, flags: rec.flags });
       return { verified: true };
     });
   }
 
-  /** A 类（官网下单）或员工代买：直接登记凭证（视为已核验） */
+  /** A 类（官网下单）或员工代买：登记凭证，待另一位同事（财务 / 采购主管）核验后明细才算买到 */
   async recordDirectPurchase(itemId: number, r: ReceiptInput) {
     return this.db.transaction(async (tx) => {
       const [item] = await tx.select().from(orderItems).where(eq(orderItems.id, itemId));
       if (!item) throw notFound('订单明细', itemId);
       if (!['pending', 'purchasing'].includes(item.status)) throw conflict('item_not_purchasable', '该明细已买到或已取消');
+      const [waiting] = await tx.select({ id: purchaseRecords.id }).from(purchaseRecords)
+        .where(and(eq(purchaseRecords.orderItemId, itemId), eq(purchaseRecords.verified, false), sql`not ('rejected' = any(${purchaseRecords.flags}))`));
+      if (waiting) throw conflict('receipt_pending', `已有凭证 #${waiting.id} 等待核验`);
       const active = await tx.select().from(buyerTasks)
         .where(and(eq(buyerTasks.orderItemId, itemId), inArray(buyerTasks.status, ACTIVE_TASK)));
       if (active.length) throw conflict('task_exists', `买手任务 ${active[0].taskNo} 进行中，请通过任务提交凭证`);
@@ -319,26 +333,27 @@ export class DispatchService {
       const [rec] = await tx.insert(purchaseRecords).values({
         orderItemId: itemId, channelId: r.channelId ?? null, storeName: r.storeName, paidAmount: r.paidAmount,
         consumptionTax: r.consumptionTax, invoiceRegNo: r.invoiceRegNo ?? null, receiptImages: r.receiptImages ?? [],
-        flags, purchasedAt: r.purchasedAt ?? new Date(),
+        flags, purchasedAt: r.purchasedAt ?? new Date(), registeredBy: contextUser()?.id ?? null,
       }).returning();
-      await this.markPurchased(tx, rec);
+      await setItemStatus(tx, itemId, 'purchasing');
       await audit(tx, 'purchase_record', rec.id, 'direct_purchase', { itemId });
       return rec;
     });
   }
 
-  private async markPurchased(tx: DbOrTx, rec: typeof purchaseRecords.$inferSelect) {
-    await tx.update(purchaseRecords).set({ verified: true, verifiedAt: new Date() }).where(eq(purchaseRecords.id, rec.id));
+  private async markPurchased(tx: DbOrTx, rec: typeof purchaseRecords.$inferSelect, verifiedBy?: number) {
+    await tx.update(purchaseRecords).set({ verified: true, verifiedAt: new Date(), verifiedBy: verifiedBy ?? null }).where(eq(purchaseRecords.id, rec.id));
     await tx.insert(taxLedger).values({ purchaseRecordId: rec.id, taxAmount: rec.consumptionTax, missingDocs: [] });
     await recomputeLedger(tx, rec.id);
     await setItemStatus(tx, rec.orderItemId, 'purchased');
   }
 
   listPendingReceipts() {
-    return this.db.select({ record: purchaseRecords, taskNo: buyerTasks.taskNo, budget: buyerTasks.budget, description: orderItems.description })
+    return this.db.select({ record: purchaseRecords, registeredByName: adminUsers.name, taskNo: buyerTasks.taskNo, budget: buyerTasks.budget, description: orderItems.description })
       .from(purchaseRecords)
       .innerJoin(orderItems, eq(orderItems.id, purchaseRecords.orderItemId))
       .leftJoin(buyerTasks, eq(buyerTasks.id, purchaseRecords.taskId))
+      .leftJoin(adminUsers, eq(adminUsers.id, purchaseRecords.registeredBy))
       .where(and(eq(purchaseRecords.verified, false), sql`not ('rejected' = any(${purchaseRecords.flags}))`))
       .orderBy(asc(purchaseRecords.id));
   }

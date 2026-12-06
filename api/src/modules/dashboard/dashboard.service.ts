@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { canSeeProfit, customerScope } from '../../common/auth/scope';
 import { DB } from '../../common/db.module';
 import { todayJst } from '../../common/util';
 import { Db } from '../../db/client';
@@ -108,7 +109,7 @@ export class DashboardService {
       id: orders.id, no: orders.orderNo, customerName: customers.name,
       description: sql<string>`(select description from order_items oi where oi.order_id = ${orders.id} order by oi.id limit 1)`,
       margin: sql<number | null>`(select min(est_margin)::float from order_items oi where oi.order_id = ${orders.id} and oi.margin_warning)`,
-    }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId)).where(eq(orders.status, 'quoting')).orderBy(asc(orders.id)).limit(10);
+    }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId)).where(and(eq(orders.status, 'quoting'), customerScope(customers.ownerId))).orderBy(asc(orders.id)).limit(10);
 
     const docs = await this.db.select({
       id: shipments.id, no: shipments.shipmentNo, shippedAt: shipments.shippedAt,
@@ -116,11 +117,12 @@ export class DashboardService {
       itemCount: sql<number>`(select count(*)::int from shipment_items si where si.shipment_id = ${shipments.id})`,
     }).from(shipments).where(or(isNull(shipments.exportDeclarationNo), isNull(shipments.trackingNo))).orderBy(asc(shipments.shippedAt)).limit(10);
 
+    const profit = canSeeProfit();
     return [
       ...overdue.map((r) => ({ kind: 'task_overdue' as const, refId: r.id, no: r.no, description: r.description, buyerName: r.buyerName, deadline: r.deadline })),
       ...flagged.map((r) => ({ kind: 'receipt_flagged' as const, refId: r.id, no: r.no, description: r.description, flags: r.flags, diff: r.budget ? r.paidAmount - r.budget : null })),
       ...directed.map((r) => ({ kind: 'directed_waiting' as const, refId: r.id, no: r.no, description: r.description, budget: r.budget })),
-      ...review.map((r) => ({ kind: 'order_review' as const, refId: r.id, no: r.no, description: r.description, customerName: r.customerName, margin: r.margin })),
+      ...review.map((r) => ({ kind: 'order_review' as const, refId: r.id, no: r.no, description: r.description, customerName: r.customerName, margin: profit ? r.margin : null })),
       ...docs.map((r) => ({ kind: 'shipment_docs' as const, refId: r.id, no: r.no, shippedAt: r.shippedAt, missingExport: r.missingExport, missingTracking: r.missingTracking, itemCount: r.itemCount })),
     ];
   }

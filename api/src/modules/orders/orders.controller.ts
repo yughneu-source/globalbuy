@@ -40,14 +40,16 @@ export class OrdersController {
   @Roles('finance') @Post('orders/:id/payments') pay(@Param('id', idParam) id: number, @Body(new ZodPipe(paymentSchema)) p: z.infer<typeof paymentSchema>) {
     return this.svc.addPayment(id, p);
   }
-  @Roles('finance', 'wholesale_manager') @Post('orders/:id/confirm-credit') credit(@Param('id', idParam) id: number) { return this.svc.confirmCredit(id); }
-  @Roles('cs', 'wholesale_manager') @Post('orders/:id/cancel') cancel(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) { return this.svc.cancel(id, b.reason); }
-  @Roles('cs', 'warehouse') @Patch('orders/:id/shipping-fee') fee(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ shippingFee: yen }))) b: { shippingFee: number }) {
+  @Roles('finance', 'wholesale_manager') @Post('orders/:id/confirm-credit') async credit(@Param('id', idParam) id: number) { await this.svc.assertVisible(id); return this.svc.confirmCredit(id); }
+  @Roles('cs', 'wholesale_manager') @Post('orders/:id/cancel') async cancel(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) { await this.svc.assertVisible(id); return this.svc.cancel(id, b.reason); }
+  @Roles('cs', 'warehouse') @Patch('orders/:id/shipping-fee') async fee(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ shippingFee: yen }))) b: { shippingFee: number }) {
+    await this.svc.assertVisible(id);
     return this.svc.setShippingFee(id, b.shippingFee);
   }
-  @Roles('cs', 'warehouse') @Post('orders/:id/delivered') delivered(@Param('id', idParam) id: number) { return this.svc.markDelivered(id); }
-  @Roles('cs', 'warehouse') @Post('orders/:id/complete') complete(@Param('id', idParam) id: number) { return this.svc.complete(id); }
-  @Roles('cs', 'wholesale_manager', 'purchase_lead') @Post('order-items/:id/cancel') cancelItem(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) {
+  @Roles('cs', 'warehouse') @Post('orders/:id/delivered') async delivered(@Param('id', idParam) id: number) { await this.svc.assertVisible(id); return this.svc.markDelivered(id); }
+  @Roles('cs', 'warehouse') @Post('orders/:id/complete') async complete(@Param('id', idParam) id: number) { await this.svc.assertVisible(id); return this.svc.complete(id); }
+  @Roles('cs', 'wholesale_manager', 'purchase_lead') @Post('order-items/:id/cancel') async cancelItem(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) {
+    await this.svc.assertItemVisible(id);
     return this.svc.cancelItem(id, b.reason);
   }
 }

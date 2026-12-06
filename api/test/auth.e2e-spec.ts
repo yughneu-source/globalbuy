@@ -7,7 +7,7 @@ beforeAll(async () => { t = await setup(); });
 afterAll(async () => { await t?.close(); });
 
 const staff = async (role: string, email: string, password = 'Staffpass123') => {
-  await t.call('post', '/admin/users', t.rootToken, { name: role, email, role, password });
+  await t.call('post', '/admin/users', t.rootToken, { name: role, email, roles: [role], password });
   const r = await t.call('post', '/auth/admin/login', null, { email, password });
   return r.token as string;
 };
@@ -29,14 +29,14 @@ describe('员工登录', () => {
   it('邮箱不区分大小写；/auth/me 返回当前员工', async () => {
     const r = await t.call('post', '/auth/admin/login', null, { email: 'ROOT@example.com', password: ROOT_PASSWORD });
     const me = await t.call('get', '/auth/me', r.token);
-    expect(me).toMatchObject({ type: 'admin', email: 'root@example.com', role: 'super_admin' });
+    expect(me).toMatchObject({ type: 'admin', email: 'root@example.com', roles: ['super_admin'] });
     expect(me.passwordHash).toBeUndefined();
   });
 
   it('弱密码不能建账号；连续输错 5 次锁定 15 分钟', async () => {
-    const weak = await t.call('post', '/admin/users', t.rootToken, { name: 'x', email: 'weak@example.com', role: 'cs', password: 'short' }, 400);
+    const weak = await t.call('post', '/admin/users', t.rootToken, { name: 'x', email: 'weak@example.com', roles: ['cs'], password: 'short' }, 400);
     expect(weak.code).toBe('weak_password');
-    await t.call('post', '/admin/users', t.rootToken, { name: '锁定测试', email: 'lock@example.com', role: 'cs', password: 'Lockpass123' });
+    await t.call('post', '/admin/users', t.rootToken, { name: '锁定测试', email: 'lock@example.com', roles: ['cs'], password: 'Lockpass123' });
     for (let i = 0; i < 4; i++) await t.call('post', '/auth/admin/login', null, { email: 'lock@example.com', password: 'wrong' }, 401);
     const fifth = await t.call('post', '/auth/admin/login', null, { email: 'lock@example.com', password: 'wrong' }, 401);
     expect(fifth.message).toContain('锁定');
@@ -58,7 +58,7 @@ describe('员工登录', () => {
     const tok3 = (await t.call('post', '/auth/admin/login', null, { email: 'cs1@example.com', password: 'Newpass4567' })).token;
     const users = await t.call('get', '/admin/users', t.rootToken);
     const cs1 = users.find((u: { email: string }) => u.email === 'cs1@example.com');
-    await t.call('patch', `/admin/users/${cs1.id}`, t.rootToken, { role: 'finance' });
+    await t.call('patch', `/admin/users/${cs1.id}`, t.rootToken, { roles: ['finance'] });
     await t.call('get', '/admin/brands', tok3, undefined, 401);
 
     await t.call('patch', `/admin/users/${cs1.id}`, t.rootToken, { active: false });

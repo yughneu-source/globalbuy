@@ -57,7 +57,7 @@ export const adminUsers = pgTable('admin_users', {
   name: text('name').notNull(),
   email: text('email').notNull().unique(),          // 小写保存
   passwordHash: text('password_hash').notNull(),
-  role: adminRole('role').notNull(),
+  roles: adminRole('roles').array().notNull(),       // 一人可兼多个岗位，权限取并集
   active: boolean('active').notNull().default(true),
   tokenVersion: integer('token_version').notNull().default(0), // +1 即让所有已签发令牌失效
   failedLogins: integer('failed_logins').notNull().default(0),
@@ -213,6 +213,7 @@ export const customers = pgTable('customers', {
   creditLimit: yen('credit_limit').notNull().default(0),
   deposit: yen('deposit').notNull().default(0),
   source: text('source'),
+  ownerId: ref('owner_id').references(() => adminUsers.id), // 负责的客服 / 客户经理；空 = 公共池
   // 商城登录（同行批发门户）：未设置邮箱 = 未开通
   portalEmail: text('portal_email').unique(),
   portalPasswordHash: text('portal_password_hash'),
@@ -376,8 +377,10 @@ export const purchaseRecords = pgTable('purchase_records', {
   receiptImages: textArr('receipt_images'),
   ocrResult: jsonb('ocr_result'),
   flags: textArr('flags'),
+  registeredBy: ref('registered_by').references(() => adminUsers.id), // 员工代登记时记录；买手上传为空
   verified: boolean('verified').notNull().default(false),
   verifiedAt: ts('verified_at'),
+  verifiedBy: ref('verified_by').references(() => adminUsers.id),
   purchasedAt: ts('purchased_at').notNull(),
 }, (t) => [index().on(t.orderItemId)]);
 

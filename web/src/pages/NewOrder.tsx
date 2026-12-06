@@ -8,7 +8,7 @@ import { Btn, Card, Field, FormGrid, Input, Note, num, Page, Select, str, TextAr
 interface Line { key: number; brandId: string; skuId?: number; skuLabel?: string; listPrice: string; description: string; qty: string; procurement: string; override: string }
 interface Quote {
   description: string; listPrice: number; priceFactor: number; unitPrice: number; procurement: string; marginWarning: boolean;
-  channel: { channelName: string; discountRate: number } | null; margin: { profit: number; marginRate: number };
+  channel: { channelName: string; discountRate: number } | null; margin: { profit: number; marginRate: number } | null; // 无利润查看权限时为 null
 }
 
 let seq = 1;
@@ -91,8 +91,10 @@ export function NewOrder() {
                 <span>供货系数 <b>{factor(q.priceFactor)}</b></span>
                 <span>客户单价 <b>{yen(q.unitPrice)}</b></span>
                 <span>采购 <b>{q.procurement}</b></span>
-                <span>渠道 <b>{q.channel ? `${q.channel.channelName} −${pct(q.channel.discountRate, 0)}` : '无折扣渠道'}</b></span>
-                <span>预估净利 <b className={q.marginWarning ? 'bad' : 'ok'}>{yen(q.margin.profit)} · {pct(q.margin.marginRate)}</b></span>
+                {q.margin && <>
+                  <span>渠道 <b>{q.channel ? `${q.channel.channelName} −${pct(q.channel.discountRate, 0)}` : '无折扣渠道'}</b></span>
+                  <span>预估净利 <b className={q.marginWarning ? 'bad' : 'ok'}>{yen(q.margin.profit)} · {pct(q.margin.marginRate)}</b></span>
+                </>}
                 {q.marginWarning && <span className="tag tag-amber">低于利润下限，需财务审核</span>}
               </div>
             )}

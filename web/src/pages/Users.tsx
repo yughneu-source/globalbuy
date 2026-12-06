@@ -4,7 +4,7 @@ import { useAuth } from '../auth';
 import { dt, ROLE } from '../format';
 import { Btn, Card, ErrorBox, Field, FormGrid, Input, Modal, Page, Select, str, Table, Tag, useAction, useForm, useLoad } from '../ui';
 
-interface User { id: number; name: string; email: string; role: string; active: boolean; lastLoginAt: string | null; createdAt: string }
+interface User { id: number; name: string; email: string; roles: string[]; active: boolean; lastLoginAt: string | null; createdAt: string }
 
 /** 员工账号（仅超级管理员）：改角色、停用、重置密码后，该员工的旧登录立即失效 */
 export function Users() {
@@ -19,7 +19,7 @@ export function Users() {
         <Table<User> rows={data} rowKey={(u) => u.id} onRow={(u) => setEdit(u)} rowClass={(u) => (u.active ? undefined : 'muted')} cols={[
           { title: '姓名', render: (u) => <><b>{u.name}</b>{u.id === me?.id && <span className="muted">（我）</span>}</> },
           { title: '邮箱', render: (u) => u.email },
-          { title: '角色', render: (u) => ROLE[u.role] ?? u.role },
+          { title: '角色', render: (u) => u.roles.map((r) => ROLE[r] ?? r).join('、') },
           { title: '状态', render: (u) => (u.active ? <Tag tone="green">启用</Tag> : <Tag>停用</Tag>) },
           { title: '最近登录', render: (u) => dt(u.lastLoginAt) },
           { title: '创建时间', render: (u) => dt(u.createdAt) },
@@ -32,23 +32,36 @@ export function Users() {
 
 function UserModal({ user, self, onClose, onDone }: { user: User | 'new' | null; self: boolean; onClose(): void; onDone(): void }) {
   const u = user && user !== 'new' ? user : undefined;
-  const f = useForm({ name: u?.name ?? '', email: u?.email ?? '', role: u?.role ?? 'cs', active: u?.active === false ? '0' : '1', password: '' });
+  const f = useForm({ name: u?.name ?? '', email: u?.email ?? '', active: u?.active === false ? '0' : '1', password: '' });
+  const [roles, setRoles] = useState<string[]>(u?.roles ?? ['cs']);
+  const toggle = (r: string) => setRoles((cur) => (r === 'super_admin' ? (cur.includes(r) ? [] : [r])
+    : cur.includes(r) ? cur.filter((x) => x !== r) : [...cur.filter((x) => x !== 'super_admin'), r]));
   const { run, busy } = useAction();
   const submit = async () => {
     const r = await run(() => (u
       ? api.patch(`/admin/users/${u.id}`, {
-        name: f.v.name.trim(), ...(self ? {} : { role: f.v.role, active: f.v.active === '1' }), ...(f.v.password ? { password: f.v.password } : {}),
+        name: f.v.name.trim(), ...(self ? {} : { roles, active: f.v.active === '1' }), ...(f.v.password ? { password: f.v.password } : {}),
       })
-      : api.post('/admin/users', { name: f.v.name.trim(), email: f.v.email.trim(), role: f.v.role, password: f.v.password })), '已保存');
+      : api.post('/admin/users', { name: f.v.name.trim(), email: f.v.email.trim(), roles, password: f.v.password })), '已保存');
     if (r) onDone();
   };
   return (
     <Modal title={u ? `编辑：${u.name}` : '新增员工'} open={!!user} onClose={onClose} footer={<><Btn onClick={onClose}>取消</Btn>
-      <Btn kind="primary" disabled={busy || !f.v.name.trim() || (!u && (!f.v.email.trim() || !f.v.password))} onClick={submit}>保存</Btn></>}>
+      <Btn kind="primary" disabled={busy || !f.v.name.trim() || !roles.length || (!u && (!f.v.email.trim() || !f.v.password))} onClick={submit}>保存</Btn></>}>
       <FormGrid>
         <Field label="姓名"><Input {...f.bind('name')} /></Field>
         <Field label="邮箱"><Input type="email" disabled={!!u} {...f.bind('email')} /></Field>
-        <Field label="角色"><Select disabled={self} {...f.bind('role')} options={Object.entries(ROLE)} /></Field>
+        <fieldset className="field field-wide" style={{ border: 0, padding: 0, margin: 0 }}>
+          <legend className="field-label">角色</legend>
+          <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+            {Object.entries(ROLE).map(([k, label]) => (
+              <label key={k} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                <input type="checkbox" disabled={self} checked={roles.includes(k)} onChange={() => toggle(k)} />{label}
+              </label>
+            ))}
+          </div>
+          <span className="muted small">可兼多个岗位，权限取并集；只兼客服 / 客户经理的，只能看到自己负责的客户和公共池</span>
+        </fieldset>
         {u && <Field label="状态"><Select disabled={self} {...f.bind('active')} options={[['1', '启用'], ['0', '停用']]} /></Field>}
         <Field label={u ? '重置密码（留空不改）' : '初始密码'} hint="至少 10 位，含字母和数字"><Input type="password" autoComplete="new-password" {...f.bind('password')} /></Field>
       </FormGrid>
