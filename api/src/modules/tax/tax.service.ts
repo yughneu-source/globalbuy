@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { DB } from '../../common/db.module';
 import { Db } from '../../db/client';
-import { inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger } from '../../db/schema';
+import { contextUser } from '../../common/request-context';
+import { inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger, taxRefundReceipts } from '../../db/schema';
 import { DomainError } from '../../domain/errors';
 
 type TaxStatus = 'pending_docs' | 'ready' | 'filed' | 'refunded' | 'rejected';
@@ -66,5 +67,42 @@ export class TaxService {
     if (!rows.length) throw new DomainError('nothing_to_file', `${period} 没有可申报的记录`);
     await audit(this.db, 'tax_period', Number(period.replace('-', '')), 'filed', { count: rows.length, filedAt });
     return { count: rows.length, totalTax: rows.reduce((s, r) => s + r.taxAmount, 0) };
+  }
+
+  /** 按申报期汇总：可申报 / 已申报 / 已到账，以及到账金额与申报金额的差额 */
+  async periods() {
+    const rows = await this.db.select({
+      period: taxLedger.period,
+      pending: sql<number>`coalesce(sum(${taxLedger.taxAmount}) filter (where ${taxLedger.status} = 'pending_docs'), 0)::bigint`.mapWith(Number),
+      ready: sql<number>`coalesce(sum(${taxLedger.taxAmount}) filter (where ${taxLedger.status} = 'ready'), 0)::bigint`.mapWith(Number),
+      filed: sql<number>`coalesce(sum(${taxLedger.taxAmount}) filter (where ${taxLedger.status} in ('filed', 'refunded')), 0)::bigint`.mapWith(Number),
+      rejected: sql<number>`coalesce(sum(${taxLedger.taxAmount}) filter (where ${taxLedger.status} = 'rejected'), 0)::bigint`.mapWith(Number),
+      filedAt: sql<string | null>`max(${taxLedger.filedAt})::text`,
+      refundedAt: sql<string | null>`max(${taxLedger.refundedAt})::text`,
+    }).from(taxLedger).where(isNotNull(taxLedger.period)).groupBy(taxLedger.period).orderBy(desc(taxLedger.period));
+    const receipts = await this.db.select().from(taxRefundReceipts).orderBy(asc(taxRefundReceipts.receivedAt));
+    return rows.map((r) => {
+      const mine = receipts.filter((x) => x.period === r.period);
+      const received = mine.reduce((s, x) => s + x.amount, 0);
+      return { ...r, received, diff: mine.length ? received - r.filed : null, receipts: mine };
+    });
+  }
+
+  /** 登记退税到账：该期已申报的记录全部变为"已到账"；金额和申报不一致时在汇总里显示差额 */
+  async addRefundReceipt(b: { period: string; amount: number; receivedAt: string; reference?: string; note?: string }) {
+    return this.db.transaction(async (tx) => {
+      const filed = await tx.select({ id: taxLedger.id }).from(taxLedger)
+        .where(and(eq(taxLedger.period, b.period), inArray(taxLedger.status, ['filed', 'refunded'])));
+      if (!filed.length) throw new DomainError('not_filed', `${b.period} 还没有申报，不能登记到账`);
+      const u = contextUser();
+      const [row] = await tx.insert(taxRefundReceipts).values({
+        period: b.period, amount: b.amount, receivedAt: b.receivedAt, reference: b.reference ?? null, note: b.note ?? null,
+        createdBy: u?.type === 'admin' ? u.id : null,
+      }).returning();
+      const updated = await tx.update(taxLedger).set({ status: 'refunded', refundedAt: b.receivedAt })
+        .where(and(eq(taxLedger.period, b.period), eq(taxLedger.status, 'filed'))).returning({ id: taxLedger.id });
+      await audit(tx, 'tax_period', Number(b.period.replace('-', '')), 'refund_received', { amount: b.amount, receivedAt: b.receivedAt, count: updated.length });
+      return row;
+    });
   }
 }

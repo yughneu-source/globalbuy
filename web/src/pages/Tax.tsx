@@ -11,7 +11,7 @@ interface Row {
 
 /** 退税台账：申报期 = 出口月份（日本时间）；缺单据的不区分期间 */
 export function Tax() {
-  const [period, setPeriod] = useState(monthJst());
+  const [period, setPeriod] = useState(() => new URLSearchParams(location.search).get('period') ?? monthJst());
   const [status, setStatus] = useState('');
   const { data: summary, reload: reloadSummary } = useLoad(() => api.get<{ status: string; count: number; amount: number }[]>(`/admin/tax-ledger/summary${qs({ period })}`), [period]);
   // 缺单据的记录还没有申报期，按期间筛选时单独查

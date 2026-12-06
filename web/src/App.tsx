@@ -1,4 +1,5 @@
 import { AfterSales } from './pages/AfterSales';
+import { Reports } from './pages/Reports';
 import { CreditRequests } from './pages/CreditRequests';
 import { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -53,6 +54,7 @@ export function App() {
         <Route path="warehouse" element={<Guard roles={['warehouse', 'finance']}><Warehouse /></Guard>} />
         <Route path="after-sales" element={<Guard roles={['cs', 'wholesale_manager', 'finance', 'warehouse', 'purchase_lead']}><AfterSales /></Guard>} />
         <Route path="tax" element={<Guard roles={['finance']}><Tax /></Guard>} />
+        <Route path="reports" element={<Guard roles={['finance', 'wholesale_manager']}><Reports /></Guard>} />
         <Route path="settlements" element={<Guard roles={SETTLE}><Settlements /></Guard>} />
         <Route path="settlements/:id" element={<Guard roles={SETTLE}><SettlementDetail /></Guard>} />
         <Route path="brands" element={<Brands />} />

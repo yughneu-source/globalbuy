@@ -109,7 +109,7 @@ const PAGES = [
   ['/dispatch', '派单看板'], ['/receipts', '凭证核验'], ['/warehouse?tab=inbound', '仓库'], ['/warehouse?tab=transit', '仓库'], ['/warehouse?tab=ship', '仓库'],
   ['/warehouse?tab=shipments', '仓库'], ['/tax', '退税台账'], ['/settlements', '结算'], ['/brands', '商品'], ['/brands/1', ''],
   ['/price-rules', '报价规则'], ['/channels', '采购渠道'], ['/customers', '客户'], ['/customers/1', '上海某买手店'], ['/buyers', '买手'],
-  ['/credit-requests', '授信审批'], ['/after-sales', '售后'], ['/after-sales?tab=refunds', '售后'], ['/after-sales?tab=qc', '售后'], ['/users', '员工账号'], ['/account', '修改密码'],
+  ['/credit-requests', '授信审批'], ['/after-sales', '售后'], ['/after-sales?tab=refunds', '售后'], ['/after-sales?tab=qc', '售后'], ['/reports', '财务报表'], ['/reports?tab=aging', '财务报表'], ['/reports?tab=tax', '财务报表'], ['/users', '员工账号'], ['/account', '修改密码'],
 ];
 
 let failures = 0;
@@ -249,6 +249,11 @@ await page.getByRole('dialog').getByLabel('金额（日元）').fill('500000');
 await page.getByRole('dialog').getByRole('button', { name: '确定' }).click();
 await page.getByText('收款已登记，已按订单冲账').waitFor();
 check(await waitText('h1', '部分付款'), '对账单部分收款后状态为"部分付款"');
+await page.goto(`${BASE}/reports?tab=aging`);
+check(await waitText('tbody', '上海某买手店'), '应收账龄显示未付清的同行');
+await page.goto(`${BASE}/reports`);
+check(await waitText('.stats', '毛利'), '利润报表');
+
 
 // 角色：仓库只能看到仓库相关菜单，直接打开退税台账提示无权限
 await page.getByRole('button', { name: '退出登录' }).click();

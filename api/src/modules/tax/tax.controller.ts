@@ -30,4 +30,13 @@ export class TaxController {
   @Post('file') file(@Body(new ZodPipe(z.object({ period, filedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))) b: { period: string; filedAt: string }) {
     return this.svc.markFiled(b.period, b.filedAt);
   }
+
+  @Get('periods') periods() { return this.svc.periods(); }
+
+  @Post('refund-receipts') refundReceipt(@Body(new ZodPipe(z.object({
+    period, amount: z.number().int().positive(), receivedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    reference: z.string().trim().max(100).optional(), note: z.string().trim().max(500).optional(),
+  }))) b: { period: string; amount: number; receivedAt: string; reference?: string; note?: string }) {
+    return this.svc.addRefundReceipt(b);
+  }
 }

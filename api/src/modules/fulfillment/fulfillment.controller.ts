@@ -13,7 +13,7 @@ const shipmentSchema = z.object({
   inboundIds: z.array(z.number().int().positive()).min(1), route: z.enum(['jp_direct', 'cbec', 'hk_transit']),
   warehouseCode: z.string().min(1), carrier: z.string().min(1), trackingNo: z.string().optional(),
   exportDeclarationNo: z.string().optional(), exportDocFiles: z.array(z.string()).optional(),
-  declaredValue: z.number().int().nonnegative().optional(), insured: z.boolean().optional(),
+  insured: z.boolean().optional(),
   toWarehouseCode: z.string().min(1).optional(),
 });
 const shipmentPatch = z.object({

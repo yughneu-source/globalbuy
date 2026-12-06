@@ -482,6 +482,18 @@ export const taxLedger = pgTable('tax_ledger', {
   refundedAt: date('refunded_at'),
 }, (t) => [index().on(t.period, t.status)]);
 
+/** 退税到账：税务署退还的消费税按申报期登记，和台账已申报金额对比 */
+export const taxRefundReceipts = pgTable('tax_refund_receipts', {
+  id: id(),
+  period: char('period', { length: 7 }).notNull(),
+  amount: yen('amount').notNull(),
+  receivedAt: date('received_at').notNull(),
+  reference: text('reference'),
+  note: text('note'),
+  createdBy: ref('created_by').references(() => adminUsers.id),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.period), check('tax_refund_receipts_amount_positive', sql`${t.amount} > 0`)]);
+
 /** 结算单：买手佣金 / 同行对账单 */
 export const settlements = pgTable('settlements', {
   id: id(),

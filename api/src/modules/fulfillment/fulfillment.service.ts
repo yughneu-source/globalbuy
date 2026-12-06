@@ -17,7 +17,7 @@ export interface InboundInput {
 }
 export interface ShipmentInput {
   inboundIds: number[]; route: 'jp_direct' | 'cbec' | 'hk_transit'; warehouseCode: string; carrier: string;
-  trackingNo?: string; exportDeclarationNo?: string; exportDocFiles?: string[]; declaredValue?: number; insured?: boolean;
+  trackingNo?: string; exportDeclarationNo?: string; exportDocFiles?: string[]; insured?: boolean;
   toWarehouseCode?: string; // 香港中转：目的香港仓（不填用第一个香港仓）
 }
 
@@ -120,12 +120,15 @@ export class FulfillmentService {
         if (unpaid.length) throw conflict('balance_due', `尾款未付清，不能发货：${unpaid.map((u) => `${u.orderNo} 还差 ¥${Number(u.due).toLocaleString()}`).join('；')}`);
       }
 
+      // 申报价值 = 这批商品的订单售价合计（必须如实申报，不允许手改）
+      const [{ v: declaredValue }] = await tx.select({ v: sql<number>`coalesce(sum(${orderItems.unitPrice} * ${orderItems.qty}), 0)::bigint`.mapWith(Number) })
+        .from(orderItems).where(inArray(orderItems.id, [...new Set(ibs.map((x) => x.rec.orderItemId))]));
       const [s] = await tx.insert(shipments).values({
         shipmentNo: tempNo(), route: input.route, fromWarehouseId: w.id, carrier: input.carrier,
         trackingNo: input.trackingNo ?? null, exporterName: this.cfg.companyName,
         isExport: fromJapan, toWarehouseId: to?.id ?? null,
         exportDeclarationNo: fromJapan ? input.exportDeclarationNo ?? null : null, exportDocFiles: fromJapan ? input.exportDocFiles ?? [] : [],
-        declaredValue: input.declaredValue ?? null, insured: input.insured ?? false,
+        declaredValue, insured: input.insured ?? false,
       }).returning();
       const [shipment] = await tx.update(shipments).set({ shipmentNo: businessNo(to ? 'T' : 'S', s.id) }).where(eq(shipments.id, s.id)).returning();
       await tx.insert(shipmentItems).values(input.inboundIds.map((inboundId) => ({ shipmentId: s.id, inboundId })));

@@ -19,6 +19,7 @@ import { SettlementsModule } from './modules/settlements/settlements.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ShopModule } from './modules/shop/shop.module';
 import { AfterSalesModule } from './modules/aftersales/aftersales.module';
+import { ReportsModule } from './modules/reports/reports.module';
 
 @Module({})
 export class AppModule implements NestModule {
@@ -32,7 +33,7 @@ export class AppModule implements NestModule {
       imports: [
         { module: ConfigHolder, global: true, providers: [{ provide: APP_CONFIG, useValue: cfg }], exports: [APP_CONFIG] },
         DbModule, ScheduleModule.forRoot(),
-        AuthModule, CatalogModule, PartiesModule, DispatchModule, OrdersModule, FulfillmentModule, TaxModule, DemandsModule, SettlementsModule, DashboardModule, ShopModule, AfterSalesModule,
+        AuthModule, CatalogModule, PartiesModule, DispatchModule, OrdersModule, FulfillmentModule, TaxModule, DemandsModule, SettlementsModule, DashboardModule, ShopModule, AfterSalesModule, ReportsModule,
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_FILTER, useClass: ErrorFilter }, { provide: APP_GUARD, useClass: AuthGuard }],

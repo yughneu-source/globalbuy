@@ -5,7 +5,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { day, dt, ROUTE, yen } from '../format';
 import {
-  Btn, Card, ErrorBox, Field, FormGrid, Input, Modal, Note, num, Page, Select, str, Table, Tabs, Tag, TextArea, useAction, useForm, useLoad,
+  Btn, Card, ErrorBox, Field, FormGrid, Input, Modal, Note, Page, Select, str, Table, Tabs, Tag, TextArea, useAction, useForm, useLoad,
 } from '../ui';
 
 interface Warehouse { id: number; code: string; name: string; country: string }
@@ -112,7 +112,7 @@ function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: n
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [open, setOpen] = useState(false);
   const { run, busy } = useAction();
-  const f = useForm({ route: 'jp_direct', toWarehouseCode: '', carrier: 'EMS', trackingNo: '', exportDeclarationNo: '', declaredValue: '', insured: false as boolean });
+  const f = useForm({ route: 'jp_direct', toWarehouseCode: '', carrier: 'EMS', trackingNo: '', exportDeclarationNo: '', insured: false as boolean });
   // 日本仓发往香港仓（中转）不需要尾款付清；直接发给客户的要
   const transfer = fromJapan && f.v.route === 'hk_transit';
   const blocked = (r: PendingShip) => r.balanceDue > 0 && !(fromJapan && r.route === 'hk_transit');
@@ -135,7 +135,7 @@ function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: n
   const submit = async () => {
     const r = await run(() => api.post<{ shipmentNo: string }>('/admin/shipments', {
       inboundIds: [...sel], route: fromJapan ? f.v.route : 'hk_transit', warehouseCode: wh, carrier: f.v.carrier.trim(), trackingNo: str(f.v.trackingNo),
-      exportDeclarationNo: fromJapan ? str(f.v.exportDeclarationNo) : undefined, declaredValue: num(f.v.declaredValue), insured: f.v.insured,
+      exportDeclarationNo: fromJapan ? str(f.v.exportDeclarationNo) : undefined, insured: f.v.insured,
       toWarehouseCode: transfer ? str(f.v.toWarehouseCode) : undefined,
     }));
     if (r) { setOpen(false); f.reset(); setSel(new Set()); reload(); }
@@ -182,8 +182,7 @@ function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: n
           <Field label="承运商"><Input {...f.bind('carrier')} list="carriers" /><datalist id="carriers"><option value="EMS" /><option value="DHL" /><option value="FedEx" /><option value="ヤマト運輸" /><option value="佐川急便" /></datalist></Field>
           <Field label="运单号"><Input {...f.bind('trackingNo')} /></Field>
           {fromJapan && <Field label="出口许可书编号"><Input {...f.bind('exportDeclarationNo')} /></Field>}
-          <Field label="申报价值（日元）"><Input type="number" min={0} {...f.bind('declaredValue')} /></Field>
-          <Field label="保险"><label className="check"><input type="checkbox" {...f.check('insured')} />投保</label></Field>
+          <Field label="保险" hint="申报价值按这批商品的订单售价合计自动填写"><label className="check"><input type="checkbox" {...f.check('insured')} />投保</label></Field>
         </FormGrid>
         {fromJapan
           ? <Note>出口人固定为本公司（退税要求）。运单号、出口许可书可以发货后再补录，补齐后退税台账自动变为"可申报"。{transfer && ' 发往香港仓后商品仍算"已入库"，香港仓收货后再发给客户。'}</Note>
@@ -248,6 +247,7 @@ function ShipmentsTab({ highlight }: { highlight?: number }) {
           { title: '发货时间', render: (s) => dt(s.shippedAt) },
           { title: '方式', render: (s) => ROUTE[s.route] },
           { title: '件数', align: 'right', render: (s) => s.itemCount },
+          { title: '申报价值', align: 'right', render: (s) => <>{yen(s.declaredValue)}{s.insured && <div className="small muted">已投保</div>}</> },
           { title: '承运商', render: (s) => s.carrier },
           { title: '运单号', render: (s) => s.trackingNo ?? <span className="bad">未登记</span> },
           { title: '出口许可书', render: (s) => (s.isExport ? s.exportDeclarationNo ?? <span className="bad">未登记</span> : <span className="muted">非日本出口</span>) },
