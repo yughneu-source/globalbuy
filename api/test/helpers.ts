@@ -21,7 +21,7 @@ export interface TestCtx {
   app: INestApplication;
   dbName: string;
   /** 以某个令牌调用接口并断言状态码 */
-  call: (method: 'get' | 'post' | 'patch' | 'delete', p: string, token: string | null, body?: unknown, expectStatus?: number) => Promise<any>;
+  call: (method: 'get' | 'post' | 'put' | 'patch' | 'delete', p: string, token: string | null, body?: unknown, expectStatus?: number) => Promise<any>;
   http: () => ReturnType<typeof request>;
   rootToken: string;
   close: () => Promise<void>;
@@ -47,6 +47,7 @@ export async function setup(overrides: Partial<AppConfig> = {}): Promise<TestCtx
     databaseUrl: dbUrl, port: 0, companyName: '株式会社テスト', costCapitalRate: 0.005, costQcRate: 0.005,
     paymentFeeRateRetail: 0.015, paymentFeeRateWholesale: 0, buyerTimeoutPenalty: 5, taskDeadlineHours: 6, creditApprovalThreshold: 2_000_000,
     retailPriceFactor: 1.1, retailMinMargin: 0.05, depositRate: 0.3, acceptNoReasonReturns: false,
+    creditAlertRatio: 0.9, statementOverdueDays: 30, taskUnclaimedMinutes: 60,
     jwtSecret: 'test-secret-test-secret-test-secret-0123456789', adminTokenTtl: 3600, buyerTokenTtl: 3600, customerTokenTtl: 3600, smsDevEcho: true,
     ...overrides,
   };

@@ -13,6 +13,9 @@ export interface AppConfig {
   acceptNoReasonReturns: boolean;  // 是否接受无理由退货（售后类型"客户退货"）；默认不接受，待老板决定
   depositRate: number;             // 定金比例（默认 30%）：付定金后开始采购，付清尾款才能发货
   creditApprovalThreshold: number; // 授信额度超过这个数（日元）需超级管理员批准，否则财务即可
+  creditAlertRatio: number;        // 授信占用达到额度的这个比例时提醒客户经理 / 财务（默认 90%）
+  statementOverdueDays: number;    // 对账单账期结束后超过这么多天未付清，提醒催款（默认 30 天，付款期限待定）
+  taskUnclaimedMinutes: number;    // 抢单任务发布后这么久没人抢，提醒采购主管指派（默认 60 分钟）
   jwtSecret: string;
   adminTokenTtl: number;   // 秒
   buyerTokenTtl: number;   // 秒
@@ -40,6 +43,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     depositRate: num(env.DEPOSIT_RATE, 0.3),
     acceptNoReasonReturns: env.ACCEPT_NO_REASON_RETURNS === '1',
     creditApprovalThreshold: num(env.CREDIT_APPROVAL_THRESHOLD, 2_000_000),
+    creditAlertRatio: num(env.CREDIT_ALERT_RATIO, 0.9),
+    statementOverdueDays: num(env.STATEMENT_OVERDUE_DAYS, 30),
+    taskUnclaimedMinutes: num(env.TASK_UNCLAIMED_MINUTES, 60),
     jwtSecret: env.JWT_SECRET ?? '',
     adminTokenTtl: num(env.ADMIN_TOKEN_TTL, 12 * 3600),
     buyerTokenTtl: num(env.BUYER_TOKEN_TTL, 7 * 24 * 3600),

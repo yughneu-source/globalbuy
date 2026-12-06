@@ -20,4 +20,6 @@ export const NAV: { to: string; label: string; roles?: Role[] }[] = [
   { to: '/credit-requests', label: '授信审批', roles: ['wholesale_manager', 'finance'] },
   { to: '/buyers', label: '买手', roles: ['purchase_lead'] },
   { to: '/users', label: '员工账号', roles: ['super_admin'] },
+  { to: '/settings', label: '系统参数', roles: ['finance'] },
+  { to: '/audit-logs', label: '操作日志', roles: ['finance'] },
 ];

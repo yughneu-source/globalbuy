@@ -23,6 +23,8 @@ import { Receipts } from './pages/Receipts';
 import { SettlementDetail, Settlements } from './pages/Settlements';
 import { Tax } from './pages/Tax';
 import { Users } from './pages/Users';
+import { Settings } from './pages/Settings';
+import { AuditLogs } from './pages/AuditLogs';
 import { Warehouse } from './pages/Warehouse';
 
 /** 没有权限的页面直接提示，而不是显示一堆接口报错 */
@@ -70,6 +72,8 @@ export function App() {
         <Route path="credit-requests" element={<Guard roles={['wholesale_manager', 'finance']}><CreditRequests /></Guard>} />
         <Route path="buyers" element={<Guard roles={['purchase_lead']}><Buyers /></Guard>} />
         <Route path="users" element={<Guard roles={['super_admin']}><Users /></Guard>} />
+        <Route path="settings" element={<Guard roles={['finance']}><Settings /></Guard>} />
+        <Route path="audit-logs" element={<Guard roles={['finance']}><AuditLogs /></Guard>} />
         <Route path="account" element={<Account />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

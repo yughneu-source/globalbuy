@@ -14,6 +14,9 @@ type Action =
   | { kind: 'qc_failed'; refId: number; no: string; description: string; note: string | null }
   | { kind: 'after_sale'; refId: number; no: string; type: string; status: string; description: string; customerName: string }
   | { kind: 'refund_pending'; refId: number; no: string; amount: number; reason: string; customerName: string }
+  | { kind: 'credit_high'; refId: number; no: null; customerName: string; used: number; limit: number }
+  | { kind: 'statement_overdue'; refId: number; no: string; customerName: string; outstanding: number; days: number }
+  | { kind: 'task_unclaimed'; refId: number; no: string; description: string; createdAt: string }
   | { kind: 'shipment_docs'; refId: number; no: string; shippedAt: string; missingExport: boolean; missingTracking: boolean; itemCount: number };
 
 interface Summary {
@@ -51,15 +54,20 @@ export function Dashboard() {
         ? ['等待退货', 'blue', a.description, `${a.customerName} · 收到退货后登记`, '登记']
         : ['售后待处理', 'amber', a.description, `${a.customerName} · ${AFTER_SALE_TYPE[a.type] ?? a.type}`, '处理'];
       case 'refund_pending': return ['待退款', 'amber', a.customerName, `${yen(a.amount)} · ${a.reason}`, '退款'];
+      case 'credit_high': return ['授信快用完', 'amber', a.customerName, `已用 ${yen(a.used)} / 额度 ${yen(a.limit)}（${pct(a.used / a.limit, 0)}）`, '查看'];
+      case 'statement_overdue': return ['对账单逾期', 'red', a.customerName, `未收 ${yen(a.outstanding)}，账期结束已 ${a.days} 天`, '催款'];
+      case 'task_unclaimed': return ['无人抢单', 'amber', a.description, `发布已 ${duration(-minutesFromNow(a.createdAt))}，建议指派`, '指派'];
       case 'shipment_docs': return ['缺出口单据', 'red', `${a.itemCount} 件商品`,
         `${dt(a.shippedAt)} 发货，未登记${[a.missingExport && '出口许可书', a.missingTracking && '运单号'].filter(Boolean).join('、')}`, '补录'];
     }
   };
   const go = (a: Action) => {
-    if (a.kind === 'task_overdue' || a.kind === 'directed_waiting') nav(`/dispatch?task=${a.refId}`);
+    if (a.kind === 'task_overdue' || a.kind === 'directed_waiting' || a.kind === 'task_unclaimed') nav(`/dispatch?task=${a.refId}`);
     else if (a.kind === 'receipt_flagged') nav('/receipts');
     else if (a.kind === 'order_review') nav(`/orders/${a.refId}`);
     else if (a.kind === 'credit_request') nav('/credit-requests');
+    else if (a.kind === 'credit_high') nav(`/customers/${a.refId}`);
+    else if (a.kind === 'statement_overdue') nav(`/settlements/${a.refId}`);
     else if (a.kind === 'qc_failed') nav('/after-sales?tab=qc');
     else if (a.kind === 'after_sale') nav('/after-sales');
     else if (a.kind === 'refund_pending') nav('/after-sales?tab=refunds');

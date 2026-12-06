@@ -6,4 +6,5 @@ import { DashboardService } from './dashboard.service';
 export class DashboardController {
   constructor(private readonly svc: DashboardService) {}
   @Get() summary() { return this.svc.summary(); }
+  @Get('todo') todo() { return this.svc.todo(); }
 }

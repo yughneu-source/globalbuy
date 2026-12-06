@@ -109,7 +109,7 @@ const PAGES = [
   ['/dispatch', '派单看板'], ['/receipts', '凭证核验'], ['/warehouse?tab=inbound', '仓库'], ['/warehouse?tab=transit', '仓库'], ['/warehouse?tab=ship', '仓库'],
   ['/warehouse?tab=shipments', '仓库'], ['/tax', '退税台账'], ['/settlements', '结算'], ['/brands', '商品'], ['/brands/1', ''],
   ['/price-rules', '报价规则'], ['/channels', '采购渠道'], ['/customers', '客户'], ['/customers/1', '上海某买手店'], ['/buyers', '买手'],
-  ['/credit-requests', '授信审批'], ['/after-sales', '售后'], ['/after-sales?tab=refunds', '售后'], ['/after-sales?tab=qc', '售后'], ['/reports', '财务报表'], ['/reports?tab=aging', '财务报表'], ['/reports?tab=tax', '财务报表'], ['/users', '员工账号'], ['/account', '修改密码'],
+  ['/credit-requests', '授信审批'], ['/after-sales', '售后'], ['/after-sales?tab=refunds', '售后'], ['/after-sales?tab=qc', '售后'], ['/reports', '财务报表'], ['/reports?tab=aging', '财务报表'], ['/reports?tab=tax', '财务报表'], ['/users', '员工账号'], ['/settings', '系统参数'], ['/audit-logs', '操作日志'], ['/account', '修改密码'],
 ];
 
 let failures = 0;
@@ -254,6 +254,17 @@ check(await waitText('tbody', '上海某买手店'), '应收账龄显示未付�
 await page.goto(`${BASE}/reports`);
 check(await waitText('.stats', '毛利'), '利润报表');
 
+
+// 系统参数：改定金比例 → 操作日志有记录 → 恢复默认
+await page.goto(`${BASE}/settings`);
+await page.getByLabel('定金比例').fill('40');
+await page.locator('.line-row', { hasText: '定金比例' }).getByRole('button', { name: '保存' }).click();
+check(await waitText('body', '定金比例 已保存'), '系统参数：修改定金比例');
+await page.goto(`${BASE}/audit-logs`);
+check(await waitText('tbody', '"to":0.4'), '操作日志记录参数修改');
+await page.goto(`${BASE}/settings`);
+await page.locator('.line-row', { hasText: '定金比例' }).getByRole('button', { name: '恢复默认' }).click();
+check(await waitText('body', '已恢复默认'), '系统参数：恢复默认');
 
 // 角色：仓库只能看到仓库相关菜单，直接打开退税台账提示无权限
 await page.getByRole('button', { name: '退出登录' }).click();

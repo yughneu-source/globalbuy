@@ -103,6 +103,14 @@ export const auditLogs = pgTable('audit_logs', {
   createdAt: createdAt(),
 }, (t) => [index().on(t.entity, t.entityId)]);
 
+/** 系统参数：后台修改的值覆盖环境变量默认值（启动和修改时载入） */
+export const systemSettings = pgTable('system_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedBy: ref('updated_by').references(() => adminUsers.id),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
 // ========== 商品 ==========
 export const brands = pgTable('brands', {
   id: id(),

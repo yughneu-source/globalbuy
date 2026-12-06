@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { Roles } from '../../common/auth/decorators';
 import { ReportsService } from './reports.service';
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD');
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD').refine((s) => !Number.isNaN(Date.parse(s)), '日期无效');
 
 @Controller('admin/reports')
 export class ReportsController {

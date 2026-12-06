@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from './api';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
 import { ROLE } from './format';
@@ -8,6 +9,15 @@ export function Layout() {
   const { me, can, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
+  // 待办数量：切换页面时和每分钟刷新一次
+  const [todo, setTodo] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.get<{ count: number }>('/admin/dashboard/todo').then((r) => alive && setTodo(r.count), () => {});
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [loc.pathname]);
   return (
     <div className="shell">
       <aside className={`side ${open ? 'open' : ''}`}>
@@ -19,6 +29,7 @@ export function Layout() {
           {NAV.filter((n) => can(...(n.roles ?? []))).map((n) => (
             <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => (isActive || (n.to !== '/' && loc.pathname.startsWith(n.to)) ? 'active' : '')}>
               {n.label}
+              {n.to === '/' && todo > 0 && <span className="badge" title="需要处理的事项">{todo}</span>}
             </NavLink>
           ))}
         </nav>
