@@ -13,6 +13,7 @@
 | [03 合规与税务](docs/03-compliance-tax.md) | 消费税退还、单据链、买手风控、品牌限购、物流清关 |
 | [04 建设路线图](docs/04-roadmap.md) | 分阶段计划、并行事项、待确认问题 |
 | [05 品牌商品库](docs/05-brand-catalog.md) | 92 个品牌的品类、采购类型、物流注意、链接问题（数据：[data/brands.csv](data/brands.csv)） |
+| [06 代拍行情与利润测算](docs/06-pricing-analysis.md) | 已收到的行情折扣、单件利润测算、9 折品牌转正办法 |
 | [品牌资料模板](docs/templates/brand-data-template.csv) | 各品牌官网、价格、代拍行情的收集模板 |
 
 ## 基本前提（已确认）
