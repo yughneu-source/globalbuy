@@ -100,14 +100,15 @@ export class Fetcher {
         return res.body;
       }
       if (res.status === 401 || res.status === 403) throw new BlockedError(url, res.status);
-      // 其他 4xx（404、406 等）只是这一页有问题：跳过这一页，不影响整个品牌
-      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+      // 429 / 406（部分站点限流时返回 406）稍后重试；其他 4xx 只是这一页有问题，跳过这一页
+      const throttled = res.status === 429 || res.status === 406;
+      if (res.status >= 400 && res.status < 500 && (!throttled || attempt >= 3)) {
         this.log(`  跳过 ${res.status} ${url}`);
         this.stats.skippedErrors = (this.stats.skippedErrors ?? 0) + 1;
         return null;
       }
       if (attempt >= 3) throw new Error(`HTTP ${res.status} ${url}`);
-      const wait = Number(res.headers.get('retry-after')) * 1000 || 5000 * 2 ** attempt;
+      const wait = Number(res.headers.get('retry-after')) * 1000 || (throttled ? 20000 : 5000) * 2 ** attempt;
       this.log(`  ${res.status}，${Math.round(wait / 1000)} 秒后重试 ${url}`);
       await sleep(wait);
     }
