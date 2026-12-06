@@ -109,7 +109,7 @@ describe('取消单件会减少应收与授信占用', () => {
     expect((await t.call('get', `/admin/customers/${c.customer}/credit`, tok.finance)).used).toBe(1_450_000);
     const loveItem = o.items.find((i: { skuId: number }) => i.skuId === c.loveSku);
     const r = await t.call('post', `/admin/order-items/${loveItem.id}/cancel`, tok.cs, { reason: '客户改单' });
-    expect(r.refundDue).toBe(1_000_000);
+    expect(r).toMatchObject({ amountReduced: 1_000_000, refund: null }); // 授信单没有实收，不产生退款
     expect((await t.call('get', `/admin/orders/${o.id}`, tok.cs)).goodsAmount).toBe(450_000);
     expect((await t.call('get', `/admin/customers/${c.customer}/credit`, tok.finance)).used).toBe(450_000);
     await t.call('post', `/admin/orders/${o.id}/cancel`, tok.cs, { reason: '整单取消' }, 409); // 已开始采购，只能逐件取消

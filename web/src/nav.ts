@@ -8,6 +8,7 @@ export const NAV: { to: string; label: string; roles?: Role[] }[] = [
   { to: '/dispatch', label: '派单看板', roles: ['purchase_lead'] },
   { to: '/receipts', label: '凭证核验', roles: ['purchase_lead', 'finance'] },
   { to: '/warehouse', label: '仓库 / 物流', roles: ['warehouse', 'finance'] },
+  { to: '/after-sales', label: '售后 / 退款', roles: ['cs', 'wholesale_manager', 'finance', 'warehouse', 'purchase_lead'] },
   { to: '/tax', label: '退税台账', roles: ['finance'] },
   { to: '/settlements', label: '结算 / 对账', roles: ['finance', 'purchase_lead', 'wholesale_manager'] },
   { to: '/products', label: '商品库' },

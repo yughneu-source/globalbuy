@@ -45,6 +45,9 @@ export const dispatchMode = pgEnum('dispatch_mode', ['grab', 'assign', 'directed
 export const shipRoute = pgEnum('ship_route', ['jp_direct', 'cbec', 'hk_transit']);
 export const taxStatus = pgEnum('tax_status', ['pending_docs', 'ready', 'filed', 'refunded', 'rejected']);
 export const portalRole = pgEnum('portal_role', ['owner', 'orderer', 'finance']);
+export const refundStatus = pgEnum('refund_status', ['pending', 'paid', 'rejected']);
+export const afterSaleType = pgEnum('after_sale_type', ['qc_issue', 'damaged', 'wrong_item', 'customer_return', 'other']);
+export const afterSaleStatus = pgEnum('after_sale_status', ['open', 'awaiting_return', 'resolved', 'rejected']);
 export const creditRequestStatus = pgEnum('credit_request_status', ['pending', 'approved', 'rejected', 'cancelled']);
 export const demandStatus = pgEnum('demand_status', ['open', 'quoted', 'waiting', 'ordered', 'closed']);
 export const settlementKind = pgEnum('settlement_kind', ['buyer_commission', 'wholesale_statement']);
@@ -431,7 +434,12 @@ export const inbounds = pgTable('inbounds', {
   barcode: text('barcode').notNull().unique(),
   qcStatus: text('qc_status').notNull().default('passed'),
   qcNote: text('qc_note'),
+  qcChecklist: jsonb('qc_checklist'),                  // 质检清单：{ body: true, box: false, ... }
   photos: textArr('photos'),
+  // 质检不合格的处理：released 客户同意照发 / returned 退回门店重买 / cancelled 退回门店并取消
+  qcResolution: text('qc_resolution'),
+  qcResolvedBy: ref('qc_resolved_by').references(() => adminUsers.id),
+  qcResolvedAt: ts('qc_resolved_at'),
   receivedAt: ts('received_at').notNull().defaultNow(),
 });
 
@@ -517,3 +525,46 @@ export const settlementPayments = pgTable('settlement_payments', {
   createdBy: ref('created_by').references(() => adminUsers.id),
   createdAt: createdAt(),
 });
+
+// ========== 售后与退款 ==========
+/** 售后单：客服 / 客户经理发起，财务决定处理方式；需要退货的仓库收到后才退款 */
+export const afterSales = pgTable('after_sales', {
+  id: id(),
+  caseNo: text('case_no').notNull().unique(),
+  orderId: ref('order_id').notNull().references(() => orders.id),
+  orderItemId: ref('order_item_id').references(() => orderItems.id),
+  type: afterSaleType('type').notNull(),
+  description: text('description').notNull(),
+  photos: textArr('photos'),
+  status: afterSaleStatus('status').notNull().default('open'),
+  resolution: text('resolution'),                      // refund 全额退 / partial_refund 部分退 / reship 补发 / none 不处理
+  refundAmount: yen('refund_amount'),
+  needsReturn: boolean('needs_return').notNull().default(false),
+  returnedAt: ts('returned_at'),
+  decisionNote: text('decision_note'),
+  taxNote: text('tax_note'),                           // 退货对退税台账的影响
+  createdBy: ref('created_by').references(() => adminUsers.id),
+  decidedBy: ref('decided_by').references(() => adminUsers.id),
+  decidedAt: ts('decided_at'),
+  resolvedAt: ts('resolved_at'),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.status), index().on(t.orderId)]);
+
+/** 退款单：取消订单 / 取消单件 / 售后产生的应退金额，由财务执行 */
+export const refunds = pgTable('refunds', {
+  id: id(),
+  refundNo: text('refund_no').notNull().unique(),
+  orderId: ref('order_id').notNull().references(() => orders.id),
+  afterSaleId: ref('after_sale_id').references(() => afterSales.id),
+  source: text('source').notNull(),                    // order_cancel / item_cancel / after_sale / qc_cancel
+  amount: yen('amount').notNull(),                     // 日元
+  reason: text('reason').notNull(),
+  status: refundStatus('status').notNull().default('pending'),
+  method: text('method'),
+  reference: text('reference'),
+  note: text('note'),
+  requestedBy: ref('requested_by').references(() => adminUsers.id),
+  decidedBy: ref('decided_by').references(() => adminUsers.id),
+  decidedAt: ts('decided_at'),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.status), index().on(t.orderId), check('refund_amount_positive', sql`${t.amount} > 0`)]);

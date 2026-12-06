@@ -7,6 +7,7 @@ import { FulfillmentService } from './fulfillment.service';
 const inboundSchema = z.object({
   purchaseRecordId: z.number().int().positive(), warehouseCode: z.string().min(1),
   qcStatus: z.enum(['passed', 'failed']).optional(), qcNote: z.string().optional(), photos: z.array(z.string()).optional(),
+  qcChecklist: z.record(z.string(), z.boolean()).optional(),
 });
 const shipmentSchema = z.object({
   inboundIds: z.array(z.number().int().positive()).min(1), route: z.enum(['jp_direct', 'cbec', 'hk_transit']),

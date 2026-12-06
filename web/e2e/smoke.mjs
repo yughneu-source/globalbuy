@@ -109,7 +109,7 @@ const PAGES = [
   ['/dispatch', '派单看板'], ['/receipts', '凭证核验'], ['/warehouse?tab=inbound', '仓库'], ['/warehouse?tab=transit', '仓库'], ['/warehouse?tab=ship', '仓库'],
   ['/warehouse?tab=shipments', '仓库'], ['/tax', '退税台账'], ['/settlements', '结算'], ['/brands', '商品'], ['/brands/1', ''],
   ['/price-rules', '报价规则'], ['/channels', '采购渠道'], ['/customers', '客户'], ['/customers/1', '上海某买手店'], ['/buyers', '买手'],
-  ['/credit-requests', '授信审批'], ['/users', '员工账号'], ['/account', '修改密码'],
+  ['/credit-requests', '授信审批'], ['/after-sales', '售后'], ['/after-sales?tab=refunds', '售后'], ['/after-sales?tab=qc', '售后'], ['/users', '员工账号'], ['/account', '修改密码'],
 ];
 
 let failures = 0;
@@ -218,6 +218,22 @@ await page.getByRole('dialog').getByLabel('运单号').fill('SF1234567');
 await page.getByRole('dialog').getByRole('button', { name: '确认发货' }).click();
 await page.getByRole('dialog').waitFor({ state: 'hidden' });
 check((await call('GET', `/admin/orders/${demo.o1}`, demo.root)).status === 'shipped', '香港仓发出后订单变为已发货');
+
+// 售后：订单详情发起（运输损坏）→ 财务部分退款 → 冲减货款
+await page.goto(`${BASE}/orders/${demo.o1}`);
+await page.getByRole('button', { name: '发起售后' }).click();
+await page.getByRole('dialog').getByLabel('类型').selectOption('damaged');
+await page.getByRole('dialog').getByLabel('问题描述').fill('外盒运输中压坏，商品本体完好');
+await page.getByRole('dialog').getByRole('button', { name: '提交' }).click();
+check(await waitText('body', '已提交售后'), '订单详情发起售后');
+await page.goto(`${BASE}/after-sales`);
+await page.getByRole('button', { name: '处理' }).first().click();
+await page.getByRole('dialog').getByLabel('处理方式').selectOption('partial_refund');
+await page.getByRole('dialog').getByLabel('退款金额（日元）').fill('10000');
+await page.getByRole('dialog').getByRole('button', { name: '确定' }).click();
+check(await waitText('body', '已处理'), '财务部分退款 ¥10,000');
+await page.goto(`${BASE}/orders/${demo.o1}`);
+check(await waitText('main', '部分退款 ¥10,000'), '订单详情显示售后处理结果');
 
 // 结算：生成同行对账单 → 财务确认 → 部分收款
 await page.goto(`${BASE}/settlements`);

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { AFTER_SALE_STATUS, AFTER_SALE_TYPE, REFUND_SOURCE, REFUND_STATUS, RESOLUTION } from './AfterSales';
 import {
   CUSTOMER_TYPE, dt, factor, ITEM_STATUS, MISSING_DOC, ORDER_CHANNEL, ORDER_STATUS, PAYMENT_METHOD, pct,
   RECEIPT_FLAG, ROUTE, TASK_STATUS, TAX_STATUS, yen,
@@ -31,6 +32,8 @@ interface Order {
   goodsAmount: number; depositAmount: number; shippingFee: number; paidJpy: number; shippingPaidJpy: number; payMode: string; route: string | null;
   remark: string | null; createdAt: string; customer: { id: number; name: string; type: string; level: string };
   items: Item[]; tasks: Task[]; purchaseRecords: Record_[]; taxChain: Chain[];
+  refunds: { id: number; refundNo: string; source: string; amount: number; reason: string; status: string; createdAt: string; decidedAt: string | null }[];
+  afterSales: { id: number; caseNo: string; orderItemId: number | null; type: string; description: string; status: string; resolution: string | null; refundAmount: number | null; createdAt: string }[];
   payments: { id: number; method: string; currency: string; amount: string; amountJpy: number; purpose: string; externalId: string | null; paidAt: string }[];
   /** 只有超级管理员、财务、采购主管、商品专员能看到；其他角色为 null */
   profit: null | { revenue: number; estimatedProfit: number; purchased: { revenue: number; purchasePaid: number; taxRefund: number; grossProfit: number } };
@@ -49,7 +52,7 @@ export function OrderDetail() {
   const { can } = useAuth();
   const { data: o, error, reload } = useLoad(() => api.get<Order>(`/admin/orders/${id}`), [id]);
   const { run, busy } = useAction();
-  const [modal, setModal] = useState<null | 'pay' | 'fee' | 'cancel' | 'approve'>(null);
+  const [modal, setModal] = useState<null | 'pay' | 'fee' | 'cancel' | 'approve' | 'afterSale'>(null);
   const [itemModal, setItemModal] = useState<null | { kind: 'cancel' | 'redispatch' | 'direct'; item: Item }>(null);
 
   if (error) return <Page title="订单"><ErrorBox error={error} /></Page>;
@@ -78,6 +81,7 @@ export function OrderDetail() {
         {o.status === 'inbound' && can('warehouse') && <Btn kind="primary" onClick={() => nav(`/warehouse?tab=ship&order=${o.id}`)}>登记发货</Btn>}
         {o.status === 'shipped' && can('cs', 'warehouse') && <Btn kind="primary" disabled={busy} onClick={() => act(() => api.post(`/admin/orders/${id}/delivered`), '已标记签收')}>标记签收</Btn>}
         {o.status === 'delivered' && can('cs', 'warehouse') && <Btn disabled={busy} onClick={() => act(() => api.post(`/admin/orders/${id}/complete`), '订单已完成')}>完成订单</Btn>}
+        {['inbound', 'shipped', 'delivered', 'completed'].includes(o.status) && can('cs', 'wholesale_manager') && <Btn onClick={() => setModal('afterSale')}>发起售后</Btn>}
         {['quoting', 'pending_payment'].includes(o.status) && can('cs', 'wholesale_manager') && <Btn kind="danger" onClick={() => setModal('cancel')}>取消订单</Btn>}
       </>}
     >
@@ -203,8 +207,30 @@ export function OrderDetail() {
           />
         </Card>
       </div>
+      {(o.afterSales.length > 0 || o.refunds.length > 0) && (
+        <div className="cols">
+          <Card className="grow2" title="售后" extra={<Link to="/after-sales">售后 / 退款 →</Link>}>
+            <Table rows={o.afterSales} rowKey={(c) => c.id} empty="无" cols={[
+              { title: '售后单', render: (c) => <>{c.caseNo}<div className="small muted">{dt(c.createdAt)}</div></> },
+              { title: '商品', render: (c) => o.items.find((i) => i.id === c.orderItemId)?.description ?? '整单' },
+              { title: '问题', render: (c) => <span style={{ whiteSpace: 'normal' }}>{AFTER_SALE_TYPE[c.type]}：{c.description}</span> },
+              { title: '处理', render: (c) => (c.resolution ? `${RESOLUTION[c.resolution]}${c.refundAmount ? ` ${yen(c.refundAmount)}` : ''}` : '—') },
+              { title: '状态', render: (c) => <StatusTag map={AFTER_SALE_STATUS} value={c.status} /> },
+            ]} />
+          </Card>
+          <Card className="grow2" title="退款">
+            <Table rows={o.refunds} rowKey={(r) => r.id} empty="无" cols={[
+              { title: '退款单', render: (r) => <>{r.refundNo}<div className="small muted">{dt(r.createdAt)}</div></> },
+              { title: '来源', render: (r) => <span style={{ whiteSpace: 'normal' }}>{REFUND_SOURCE[r.source] ?? r.source} · {r.reason}</span> },
+              { title: '金额', align: 'right', render: (r) => yen(r.amount) },
+              { title: '状态', render: (r) => <StatusTag map={REFUND_STATUS} value={r.status} /> },
+            ]} />
+          </Card>
+        </div>
+      )}
       {o.remark && <Card title="备注"><div style={{ whiteSpace: 'pre-wrap' }}>{o.remark}</div></Card>}
 
+      {modal === 'afterSale' && <AfterSaleModal order={o} onClose={() => setModal(null)} onSubmit={(b) => act(() => api.post('/admin/after-sales', { orderId: o.id, ...b }), '已提交售后，等待财务处理')} />}
       <PaymentModal open={modal === 'pay'} order={o} onClose={() => setModal(null)} onSubmit={(b) => act(() => api.post(`/admin/orders/${id}/payments`, b), '收款已登记')} />
       <FeeModal open={modal === 'fee'} current={o.shippingFee} onClose={() => setModal(null)} onSubmit={(fee) => act(() => api.patch(`/admin/orders/${id}/shipping-fee`, { shippingFee: fee }), '邮费已更新')} />
       <ReasonModal title="取消订单" open={modal === 'cancel'} danger onClose={() => setModal(null)} onSubmit={(reason) => act(() => api.post(`/admin/orders/${id}/cancel`, { reason }), '订单已取消')} />
@@ -293,6 +319,26 @@ function DirectPurchaseModal({ open, item, onClose, onSubmit }: { open: boolean;
         <Field label="购买日期"><Input type="date" {...f.bind('purchasedAt')} /></Field>
       </FormGrid>
       <p className="muted" style={{ margin: 0 }}>提交后需由<b>另一位同事</b>（财务 / 采购主管）核验，核验通过后明细才算买到并进入退税台账。</p>
+    </Modal>
+  );
+}
+
+function AfterSaleModal({ order, onClose, onSubmit }: { order: Order; onClose(): void; onSubmit(b: object): void }) {
+  const items = order.items.filter((i) => i.status !== 'cancelled');
+  const f = useForm({ orderItemId: items.length === 1 ? String(items[0].id) : '', type: 'damaged', description: '', photos: '' });
+  return (
+    <Modal title="发起售后" open onClose={onClose} footer={<><Btn onClick={onClose}>取消</Btn>
+      <Btn kind="primary" disabled={!f.v.description.trim()} onClick={() => onSubmit({
+        orderItemId: num(f.v.orderItemId), type: f.v.type, description: f.v.description.trim(),
+        photos: f.v.photos.split('\n').map((x) => x.trim()).filter(Boolean),
+      })}>提交</Btn></>}>
+      <FormGrid>
+        <Field label="商品"><Select {...f.bind('orderItemId')} placeholder="整单" options={items.map((i) => [String(i.id), i.description])} /></Field>
+        <Field label="类型"><Select {...f.bind('type')} options={Object.entries(AFTER_SALE_TYPE)} /></Field>
+        <Field label="问题描述" wide><Input {...f.bind('description')} placeholder="如：外盒压坏，商品本体完好" /></Field>
+        <Field label="照片（每行一个文件名）" wide><textarea className="input" rows={2} {...f.bind('photos')} /></Field>
+      </FormGrid>
+      <p className="muted" style={{ margin: 0 }}>提交后由财务决定退款、补发或不处理。"客户退货（无理由）"目前不接受，系统会拒绝。</p>
     </Modal>
   );
 }

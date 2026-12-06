@@ -10,6 +10,7 @@ export interface AppConfig {
   taskDeadlineHours: number;
   retailPriceFactor: number;       // 零售 / 海外客户没有设置报价规则时：官网含税价 × 这个系数（默认 1.10）
   retailMinMargin: number;         // 默认零售价的利润下限，低于需审核
+  acceptNoReasonReturns: boolean;  // 是否接受无理由退货（售后类型"客户退货"）；默认不接受，待老板决定
   depositRate: number;             // 定金比例（默认 30%）：付定金后开始采购，付清尾款才能发货
   creditApprovalThreshold: number; // 授信额度超过这个数（日元）需超级管理员批准，否则财务即可
   jwtSecret: string;
@@ -37,6 +38,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     retailPriceFactor: num(env.RETAIL_PRICE_FACTOR, 1.1),
     retailMinMargin: num(env.RETAIL_MIN_MARGIN, 0.05),
     depositRate: num(env.DEPOSIT_RATE, 0.3),
+    acceptNoReasonReturns: env.ACCEPT_NO_REASON_RETURNS === '1',
     creditApprovalThreshold: num(env.CREDIT_APPROVAL_THRESHOLD, 2_000_000),
     jwtSecret: env.JWT_SECRET ?? '',
     adminTokenTtl: num(env.ADMIN_TOKEN_TTL, 12 * 3600),

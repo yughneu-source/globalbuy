@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { QC_ITEMS } from './AfterSales';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
@@ -50,12 +51,14 @@ function InboundTab({ warehouses }: { warehouses: Warehouse[] }) {
   const [cur, setCur] = useState<PendingIn>();
   const { run, busy } = useAction();
   const f = useForm({ warehouseCode: warehouses[0]?.code ?? 'JP-TYO', qcStatus: 'passed', qcNote: '', photos: '' });
+  const allOk = () => Object.fromEntries(QC_ITEMS.map(([k]) => [k, true])) as Record<string, boolean>;
+  const [check, setCheck] = useState(allOk);
   useEffect(() => { if (warehouses[0] && !warehouses.some((w) => w.code === f.v.warehouseCode)) f.setV((s) => ({ ...s, warehouseCode: warehouses[0].code })); }, [warehouses]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async () => {
     const r = await run(() => api.post<{ barcode: string }>('/admin/inbounds', {
-      purchaseRecordId: cur!.purchaseRecordId, warehouseCode: f.v.warehouseCode, qcStatus: f.v.qcStatus, qcNote: str(f.v.qcNote), photos: lines(f.v.photos),
+      purchaseRecordId: cur!.purchaseRecordId, warehouseCode: f.v.warehouseCode, qcStatus: f.v.qcStatus, qcNote: str(f.v.qcNote), photos: lines(f.v.photos), qcChecklist: check,
     }));
-    if (r) { setCur(undefined); f.reset(); reload(); }
+    if (r) { setCur(undefined); f.reset(); setCheck(allOk()); reload(); }
   };
   return (
     <Card>
@@ -80,6 +83,15 @@ function InboundTab({ warehouses }: { warehouses: Warehouse[] }) {
         <FormGrid>
           <Field label="仓库"><Select {...f.bind('warehouseCode')} options={warehouses.map((w) => [w.code, `${w.name}（${w.code}）`])} /></Field>
           <Field label="质检结果"><Select {...f.bind('qcStatus')} options={[['passed', '通过'], ['failed', '不通过（不能发货）']]} /></Field>
+          <Field label="核对清单（缺少的取消勾选）" wide>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
+              {QC_ITEMS.map(([k, l]) => (
+                <label key={k} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <input type="checkbox" checked={check[k]} onChange={(e) => setCheck((c) => ({ ...c, [k]: e.target.checked }))} />{l}
+                </label>
+              ))}
+            </div>
+          </Field>
           <Field label="质检照片（每行一个文件名）" wide hint="拍照上传在后续版本接入对象存储"><TextArea {...f.bind('photos')} /></Field>
           <Field label="质检备注" wide><Input {...f.bind('qcNote')} placeholder="如：外盒轻微压痕，商品完好" /></Field>
         </FormGrid>

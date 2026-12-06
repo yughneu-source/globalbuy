@@ -7,7 +7,7 @@ import { DB } from '../../common/db.module';
 import { businessNo, tempNo } from '../../common/util';
 import { Db, DbOrTx } from '../../db/client';
 import {
-  buyers, buyerTasks, customerAddresses, customers, inbounds, orderItems, orders, payments, purchaseChannels, purchaseRecords, shipments, taxLedger,
+  afterSales, buyers, buyerTasks, customerAddresses, customers, inbounds, orderItems, orders, payments, purchaseChannels, purchaseRecords, refunds, shipments, taxLedger,
 } from '../../db/schema';
 import { conflict, DomainError, notFound } from '../../domain/errors';
 import { consumptionTaxOf } from '../../domain/pricing';
@@ -16,7 +16,7 @@ import { CatalogService } from '../catalog/catalog.service';
 import { QuoteInput, QuoteService } from '../catalog/quote.service';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { PartiesService } from '../parties/parties.service';
-import { refreshOrderStatus } from '../workflow/workflow';
+import { refreshOrderStatus, syncRefund } from '../workflow/workflow';
 
 export interface CreateOrderInput {
   customerId: number;
@@ -128,8 +128,11 @@ export class OrdersService {
       .from(customers).where(eq(customers.id, o.customerId));
     assertCustomerVisible(customer);
     const taxChain = await this.taxChain(db, records.map((r) => r.id));
-    const full = { ...o, customer, quoteAmount: this.toQuote(o.goodsAmount, o.fxRate), items, payments: pays, tasks, purchaseRecords: records, taxChain };
-    if (canSeeProfit()) return { ...full, profit: this.profit(items, records) };
+    const refundRows = await db.select().from(refunds).where(eq(refunds.orderId, id)).orderBy(refunds.id);
+    const cases = await db.select().from(afterSales).where(eq(afterSales.orderId, id)).orderBy(afterSales.id);
+    const full = { ...o, customer, quoteAmount: this.toQuote(o.goodsAmount, o.fxRate), items, payments: pays, tasks, purchaseRecords: records, taxChain, refunds: refundRows, afterSales: cases };
+    const afterSaleRefund = cases.filter((c) => c.status === 'resolved').reduce((s, c) => s + (c.refundAmount ?? 0), 0);
+    if (canSeeProfit()) return { ...full, profit: this.profit(items, records, afterSaleRefund) };
     // 客服 / 客户经理 / 仓库：不显示采购成本、渠道、利润
     return {
       ...full, profit: null,
@@ -178,13 +181,13 @@ export class OrdersService {
   }
 
   /** 预估利润（下单时）与实际利润（按已核验凭证：实付 − 退税） */
-  private profit(items: (typeof orderItems.$inferSelect)[], records: (typeof purchaseRecords.$inferSelect)[]) {
+  private profit(items: (typeof orderItems.$inferSelect)[], records: (typeof purchaseRecords.$inferSelect)[], afterSaleRefund = 0) {
     const live = items.filter((i) => i.status !== 'cancelled');
-    const revenue = live.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+    const revenue = live.reduce((s, i) => s + i.unitPrice * i.qty, 0) - afterSaleRefund;
     const estimated = Math.round(live.reduce((s, i) => s + (i.estMargin ?? 0) * i.unitPrice * i.qty, 0));
-    const verified = records.filter((r) => r.verified);
+    const verified = records.filter((r) => r.verified && !r.flags.includes('returned_to_store')); // 退回门店的不算成本
     const boughtIds = new Set(verified.map((r) => r.orderItemId));
-    const boughtRevenue = live.filter((i) => boughtIds.has(i.id)).reduce((s, i) => s + i.unitPrice * i.qty, 0);
+    const boughtRevenue = live.filter((i) => boughtIds.has(i.id)).reduce((s, i) => s + i.unitPrice * i.qty, 0) - afterSaleRefund;
     const paid = verified.reduce((s, r) => s + r.paidAmount, 0);
     const refund = verified.reduce((s, r) => s + consumptionTaxOf(r.paidAmount), 0);
     return {
@@ -251,8 +254,9 @@ export class OrdersService {
       if (!['quoting', 'pending_payment'].includes(o.status)) throw conflict('invalid_status', '订单已开始采购，请逐件取消');
       await tx.update(orders).set({ status: 'cancelled', updatedAt: new Date() }).where(eq(orders.id, id));
       await tx.update(orderItems).set({ status: 'cancelled' }).where(eq(orderItems.orderId, id));
-      await audit(tx, 'order', id, 'cancelled', { reason, refundDue: o.paidJpy });
-      return { refundDue: o.paidJpy };
+      const refund = await syncRefund(tx, id, 'order_cancel', `取消订单：${reason}`);
+      await audit(tx, 'order', id, 'cancelled', { reason, refund: refund?.amount ?? 0 });
+      return { refund };
     });
   }
 
@@ -268,12 +272,13 @@ export class OrdersService {
       await tx.update(buyerTasks).set({ status: 'cancelled' })
         .where(and(eq(buyerTasks.orderItemId, itemId), eq(buyerTasks.status, 'waiting_dispatch')));
       await tx.update(orderItems).set({ status: 'cancelled' }).where(eq(orderItems.id, itemId));
-      const refundDue = item.unitPrice * item.qty;
-      // 应收商品金额同步减少（授信占用、对账单都以此为准）；已付超出部分即应退金额
-      await tx.update(orders).set({ goodsAmount: sql`${orders.goodsAmount} - ${refundDue}`, updatedAt: new Date() }).where(eq(orders.id, item.orderId));
+      const amountReduced = item.unitPrice * item.qty;
+      // 应收商品金额同步减少（授信占用、对账单都以此为准）；已付超出部分生成待退款单，由财务退款
+      await tx.update(orders).set({ goodsAmount: sql`${orders.goodsAmount} - ${amountReduced}`, updatedAt: new Date() }).where(eq(orders.id, item.orderId));
       const status = await refreshOrderStatus(tx, item.orderId);
-      await audit(tx, 'order_item', itemId, 'cancelled', { reason, refundDue });
-      return { orderStatus: status, refundDue };
+      const refund = await syncRefund(tx, item.orderId, 'item_cancel', `取消：${item.description}（${reason}）`);
+      await audit(tx, 'order_item', itemId, 'cancelled', { reason, amountReduced, refund: refund?.amount ?? 0 });
+      return { orderStatus: status, amountReduced, refund };
     });
   }
 

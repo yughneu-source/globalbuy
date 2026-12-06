@@ -1,7 +1,8 @@
 /** 跨模块共用的状态维护函数（均在调用方的事务内执行） */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { businessNo, tempNo } from '../../common/util';
 import { DbOrTx } from '../../db/client';
-import { inbounds, orderItems, orders, purchaseRecords, shipmentItems, shipments, taskEvents, taxLedger } from '../../db/schema';
+import { inbounds, orderItems, orders, purchaseRecords, refunds, shipmentItems, shipments, taskEvents, taxLedger } from '../../db/schema';
 import { deriveOrderStatus, OrderStatus, TaskStatus } from '../../domain/status';
 import { missingDocs, periodOf } from '../../domain/tax';
 import { contextUser } from '../../common/request-context';
@@ -50,4 +51,22 @@ export async function recomputeLedger(db: DbOrTx, purchaseRecordId: number) {
     period: sh ? periodOf(sh.s.shippedAt) : null,
   }).where(eq(taxLedger.id, entry.id)).returning();
   return updated;
+}
+
+/**
+ * 退款：订单已收货款超过应收（取消、售后减价后）的部分生成一张待退款单，由财务执行。
+ * 已有待退款单的金额会扣除，避免重复。授信单没有实收，不会产生退款。
+ */
+export async function syncRefund(db: DbOrTx, orderId: number, source: string, reason: string, afterSaleId?: number) {
+  const [o] = await db.select().from(orders).where(eq(orders.id, orderId));
+  const [{ pending }] = await db.select({ pending: sql<number>`coalesce(sum(${refunds.amount}), 0)::bigint`.mapWith(Number) })
+    .from(refunds).where(and(eq(refunds.orderId, orderId), eq(refunds.status, 'pending')));
+  const goods = o.status === 'cancelled' ? 0 : o.goodsAmount;
+  const amount = o.paidJpy - goods - pending;
+  if (amount <= 0) return null;
+  const [r] = await db.insert(refunds).values({
+    refundNo: tempNo(), orderId, source, amount, reason, afterSaleId: afterSaleId ?? null, requestedBy: contextUser()?.type === 'admin' ? contextUser()!.id : null,
+  }).returning();
+  const [row] = await db.update(refunds).set({ refundNo: businessNo('RF', r.id) }).where(eq(refunds.id, r.id)).returning();
+  return row;
 }

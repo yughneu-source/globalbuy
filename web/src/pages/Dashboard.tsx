@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { api, download } from '../api';
 import { useAuth } from '../auth';
+import { AFTER_SALE_TYPE } from './AfterSales';
 import { dt, duration, minutesFromNow, pct, RECEIPT_FLAG, yen, yenMan } from '../format';
 import { Btn, Card, ErrorBox, Page, Stat, Table, Tag, useAction, useLoad } from '../ui';
 
@@ -10,6 +11,9 @@ type Action =
   | { kind: 'directed_waiting'; refId: number; no: string; description: string; budget: number }
   | { kind: 'credit_request'; refId: number; no: string; customerName: string; currentLimit: number; requestedLimit: number }
   | { kind: 'order_review'; refId: number; no: string; description: string; customerName: string; margin: number | null }
+  | { kind: 'qc_failed'; refId: number; no: string; description: string; note: string | null }
+  | { kind: 'after_sale'; refId: number; no: string; type: string; status: string; description: string; customerName: string }
+  | { kind: 'refund_pending'; refId: number; no: string; amount: number; reason: string; customerName: string }
   | { kind: 'shipment_docs'; refId: number; no: string; shippedAt: string; missingExport: boolean; missingTracking: boolean; itemCount: number };
 
 interface Summary {
@@ -42,6 +46,11 @@ export function Dashboard() {
       case 'directed_waiting': return ['C 类待定向', 'blue', a.description, `预算 ${yen(a.budget)}，需 4 级以上买手`, '指派'];
       case 'order_review': return ['利润低于下限', 'amber', a.description, a.margin === null ? a.customerName : `${a.customerName} · 预估净利 ${pct(a.margin)}`, '审核'];
       case 'credit_request': return ['授信待审批', 'blue', a.customerName, `${yen(a.currentLimit)} → ${yen(a.requestedLimit)}`, '审批'];
+      case 'qc_failed': return ['质检不合格', 'red', a.description, a.note ?? '入库质检未通过', '处理'];
+      case 'after_sale': return a.status === 'awaiting_return'
+        ? ['等待退货', 'blue', a.description, `${a.customerName} · 收到退货后登记`, '登记']
+        : ['售后待处理', 'amber', a.description, `${a.customerName} · ${AFTER_SALE_TYPE[a.type] ?? a.type}`, '处理'];
+      case 'refund_pending': return ['待退款', 'amber', a.customerName, `${yen(a.amount)} · ${a.reason}`, '退款'];
       case 'shipment_docs': return ['缺出口单据', 'red', `${a.itemCount} 件商品`,
         `${dt(a.shippedAt)} 发货，未登记${[a.missingExport && '出口许可书', a.missingTracking && '运单号'].filter(Boolean).join('、')}`, '补录'];
     }
@@ -51,6 +60,9 @@ export function Dashboard() {
     else if (a.kind === 'receipt_flagged') nav('/receipts');
     else if (a.kind === 'order_review') nav(`/orders/${a.refId}`);
     else if (a.kind === 'credit_request') nav('/credit-requests');
+    else if (a.kind === 'qc_failed') nav('/after-sales?tab=qc');
+    else if (a.kind === 'after_sale') nav('/after-sales');
+    else if (a.kind === 'refund_pending') nav('/after-sales?tab=refunds');
     else nav(`/warehouse?tab=shipments&shipment=${a.refId}`);
   };
 

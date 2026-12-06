@@ -6,7 +6,7 @@ import { DB } from '../../common/db.module';
 import { todayJst } from '../../common/util';
 import { Db } from '../../db/client';
 import {
-  buyers, buyerTasks, creditRequests, customers, demandRequests, inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger,
+  afterSales, buyers, buyerTasks, creditRequests, refunds, customers, demandRequests, inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger,
 } from '../../db/schema';
 import { periodOf } from '../../domain/tax';
 import { jstRange } from '../settlements/allocation';
@@ -118,6 +118,19 @@ export class DashboardService {
     }).from(creditRequests).innerJoin(customers, eq(customers.id, creditRequests.customerId))
       .where(eq(creditRequests.status, 'pending')).orderBy(asc(creditRequests.id)).limit(10) : [];
 
+    const u = contextUser();
+    const refundRows = hasRole(u, 'finance') ? await this.db.select({ id: refunds.id, no: refunds.refundNo, amount: refunds.amount, reason: refunds.reason, customerName: customers.name })
+      .from(refunds).innerJoin(orders, eq(orders.id, refunds.orderId)).innerJoin(customers, eq(customers.id, orders.customerId))
+      .where(eq(refunds.status, 'pending')).orderBy(asc(refunds.id)).limit(10) : [];
+    const caseStatus = hasRole(u, 'finance') ? 'open' : hasRole(u, 'warehouse') ? 'awaiting_return' : null;
+    const cases = caseStatus ? await this.db.select({ id: afterSales.id, no: afterSales.caseNo, type: afterSales.type, status: afterSales.status, description: afterSales.description, customerName: customers.name })
+      .from(afterSales).innerJoin(orders, eq(orders.id, afterSales.orderId)).innerJoin(customers, eq(customers.id, orders.customerId))
+      .where(hasRole(u, 'finance') && hasRole(u, 'warehouse') ? inArray(afterSales.status, ['open', 'awaiting_return']) : eq(afterSales.status, caseStatus))
+      .orderBy(asc(afterSales.id)).limit(10) : [];
+    const qc = hasRole(u, 'purchase_lead') ? await this.db.select({ id: inbounds.id, no: inbounds.barcode, description: orderItems.description, note: inbounds.qcNote })
+      .from(inbounds).innerJoin(purchaseRecords, eq(purchaseRecords.id, inbounds.purchaseRecordId)).innerJoin(orderItems, eq(orderItems.id, purchaseRecords.orderItemId))
+      .where(and(eq(inbounds.qcStatus, 'failed'), isNull(inbounds.qcResolution))).orderBy(asc(inbounds.id)).limit(10) : [];
+
     const docs = await this.db.select({
       id: shipments.id, no: shipments.shipmentNo, shippedAt: shipments.shippedAt,
       missingExport: sql<boolean>`${shipments.exportDeclarationNo} is null`, missingTracking: sql<boolean>`${shipments.trackingNo} is null`,
@@ -131,6 +144,9 @@ export class DashboardService {
       ...directed.map((r) => ({ kind: 'directed_waiting' as const, refId: r.id, no: r.no, description: r.description, budget: r.budget })),
       ...review.map((r) => ({ kind: 'order_review' as const, refId: r.id, no: r.no, description: r.description, customerName: r.customerName, margin: profit ? r.margin : null })),
       ...credit.map((r) => ({ kind: 'credit_request' as const, refId: r.id, no: `#${r.id}`, customerName: r.customerName, currentLimit: r.currentLimit, requestedLimit: r.requestedLimit })),
+      ...qc.map((r) => ({ kind: 'qc_failed' as const, refId: r.id, no: r.no, description: r.description, note: r.note })),
+      ...cases.map((r) => ({ kind: 'after_sale' as const, refId: r.id, no: r.no, type: r.type, status: r.status, description: r.description, customerName: r.customerName })),
+      ...refundRows.map((r) => ({ kind: 'refund_pending' as const, refId: r.id, no: r.no, amount: r.amount, reason: r.reason, customerName: r.customerName })),
       ...docs.map((r) => ({ kind: 'shipment_docs' as const, refId: r.id, no: r.no, shippedAt: r.shippedAt, missingExport: r.missingExport, missingTracking: r.missingTracking, itemCount: r.itemCount })),
     ];
   }

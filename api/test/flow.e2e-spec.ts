@@ -262,7 +262,7 @@ describe('GlobalBuy M1 业务流程', () => {
     const approved = await post(`/admin/orders/${o.id}/approve`, { note: '老客户，接受微亏' });
     expect(approved.status).toBe('pending_payment');
     const cancelled = await post(`/admin/orders/${o.id}/cancel`, { reason: '客户改单' });
-    expect(cancelled.refundDue).toBe(0);
+    expect(cancelled.refund).toBeNull();
   });
 
   it('零售 C 类：手工报价 + 人民币 → 微信收款 → 定向派单只能给资深买手 → 超时自动改派并扣分', async () => {

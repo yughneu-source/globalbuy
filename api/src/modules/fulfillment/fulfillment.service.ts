@@ -11,7 +11,10 @@ import { conflict, DomainError, notFound } from '../../domain/errors';
 import { assertTaskTransition } from '../../domain/status';
 import { logTask, recomputeLedger, setItemStatus } from '../workflow/workflow';
 
-export interface InboundInput { purchaseRecordId: number; warehouseCode: string; qcStatus?: 'passed' | 'failed'; qcNote?: string; photos?: string[] }
+export interface InboundInput {
+  purchaseRecordId: number; warehouseCode: string; qcStatus?: 'passed' | 'failed'; qcNote?: string; photos?: string[];
+  qcChecklist?: Record<string, boolean>; // 质检清单：本体 / 防尘袋 / 盒子 / 保卡证书 / 小票 / 配件
+}
 export interface ShipmentInput {
   inboundIds: number[]; route: 'jp_direct' | 'cbec' | 'hk_transit'; warehouseCode: string; carrier: string;
   trackingNo?: string; exportDeclarationNo?: string; exportDocFiles?: string[]; declaredValue?: number; insured?: boolean;
@@ -52,7 +55,7 @@ export class FulfillmentService {
       if (w.country !== 'JP') throw new DomainError('not_japan_warehouse', '采购入库只能进日本仓；香港仓通过中转单收货');
       const [ib] = await tx.insert(inbounds).values({
         purchaseRecordId: rec.id, warehouseId: w.id, barcode: tempNo(), qcStatus: input.qcStatus ?? 'passed',
-        qcNote: input.qcNote ?? null, photos: input.photos ?? [],
+        qcNote: input.qcNote ?? null, photos: input.photos ?? [], qcChecklist: input.qcChecklist ?? null,
       }).returning();
       const [row] = await tx.update(inbounds).set({ barcode: businessNo('IB', ib.id) }).where(eq(inbounds.id, ib.id)).returning();
       if (rec.taskId) {
