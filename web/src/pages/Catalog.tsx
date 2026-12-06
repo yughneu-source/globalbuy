@@ -2,18 +2,23 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { CUSTOMER_TYPE, factor, pct, PROCUREMENT, yen } from '../format';
+import { CUSTOMER_TYPE, dt, factor, pct, PRODUCT_TAG, PROCUREMENT, yen } from '../format';
 import { Brand, skuLabel } from '../pickers';
 import {
-  Btn, Card, ErrorBox, Field, FormGrid, Input, KV, Modal, num, Page, Select, str, Table, Tag, TextArea, useAction, useForm, useLoad,
+  Btn, Card, ErrorBox, Field, FormGrid, Input, KV, Modal, Note, num, Page, Select, StatusTag, str, Table, Tag, TextArea, Thumb, useAction, useForm, useLoad,
 } from '../ui';
+import { CategoryNode, CategorySelect, loadCategories } from './Products';
 
 interface BrandFull extends Brand { siteUrl: string | null; siteType: string | null; onlinePurchasable: string | null; limitNote: string | null; logisticsNote: string | null; notes: string | null }
 export interface Rule {
   id: number; brandId: number | null; productId: number | null; skuId: number | null; customerType: string; customerLevel: string | null;
   priceFactor: number; scarcityPremium: number; minMargin: number | null; validFrom: string | null; validTo: string | null;
 }
-interface Product { id: number; brandId: number; name: string; series: string | null; modelNo: string | null; category: string | null; procurement: string | null; scarcity: number; sourceUrl: string | null; active: boolean }
+interface Product {
+  id: number; brandId: number; name: string; series: string | null; modelNo: string | null; category: string | null; procurement: string | null; scarcity: number;
+  sourceUrl: string | null; active: boolean; material: string | null; images: string[]; categoryId: number | null; tags: string[]; description: string | null;
+  listed: boolean; listedAt: string | null;
+}
 interface Sku { id: number; color: string | null; size: string | null; skuCode: string | null; listPrice: number | null; stockStatus: string }
 
 /** 品牌级同行供货系数（不分等级的那条） */
@@ -104,8 +109,8 @@ export function BrandDetail() {
               { title: '款式', render: (p) => <b>{p.name}</b> },
               { title: '系列', render: (p) => p.series ?? '—' },
               { title: '型号', render: (p) => p.modelNo ?? '—' },
-              { title: '品类', render: (p) => p.category ?? '—' },
               { title: '采购', render: (p) => p.procurement ?? `按品牌（${b.defaultProcurement}）` },
+              { title: '商城', render: (p) => (p.listed ? <Tag tone="green">已上架</Tag> : <Tag>未上架</Tag>) },
               { title: '稀缺度', render: (p) => (p.scarcity ? '★'.repeat(p.scarcity) : '—') },
             ]}
           />
@@ -156,12 +161,12 @@ function BrandEdit({ open, brand, onClose, onDone }: { open: boolean; brand: Bra
 
 interface SkuDraft { color: string; size: string; skuCode: string; listPrice: string }
 function ProductCreate({ open, brand, onClose, onDone }: { open: boolean; brand: Brand; onClose(): void; onDone(id: number): void }) {
-  const f = useForm({ name: '', series: '', modelNo: '', category: '', material: '', sourceUrl: '', procurement: '', scarcity: '0' });
+  const f = useForm({ name: '', series: '', modelNo: '', material: '', sourceUrl: '', procurement: '', scarcity: '0' });
   const [skus, setSkus] = useState<SkuDraft[]>([{ color: '', size: '', skuCode: '', listPrice: '' }]);
   const { run, busy } = useAction();
   const submit = async () => {
     const r = await run(() => api.post<{ id: number }>('/admin/products', {
-      brandId: brand.id, name: f.v.name.trim(), series: str(f.v.series), modelNo: str(f.v.modelNo), category: str(f.v.category),
+      brandId: brand.id, name: f.v.name.trim(), series: str(f.v.series), modelNo: str(f.v.modelNo),
       material: str(f.v.material), sourceUrl: str(f.v.sourceUrl), procurement: str(f.v.procurement), scarcity: num(f.v.scarcity),
       skus: skus.filter((s) => s.color || s.size || s.skuCode || s.listPrice).map((s) => ({ color: str(s.color), size: str(s.size), skuCode: str(s.skuCode), listPrice: num(s.listPrice) })),
     }), '款式已创建');
@@ -174,7 +179,6 @@ function ProductCreate({ open, brand, onClose, onDone }: { open: boolean; brand:
         <Field label="款式名称"><Input {...f.bind('name')} placeholder="如 Book Tote 中号" /></Field>
         <Field label="系列"><Input {...f.bind('series')} /></Field>
         <Field label="型号"><Input {...f.bind('modelNo')} /></Field>
-        <Field label="品类"><Input {...f.bind('category')} placeholder="包 / 首饰 / 手表…" /></Field>
         <Field label="材质"><Input {...f.bind('material')} /></Field>
         <Field label="采购方式"><Select {...f.bind('procurement')} placeholder={`按品牌（${brand.defaultProcurement}）`} options={Object.entries(PROCUREMENT)} /></Field>
         <Field label="稀缺度" hint="影响报价规则的稀缺加价"><Select {...f.bind('scarcity')} options={[['0', '普通'], ['1', '★'], ['2', '★★'], ['3', '★★★']]} /></Field>
@@ -198,17 +202,48 @@ function ProductCreate({ open, brand, onClose, onDone }: { open: boolean; brand:
 export function ProductDetail() {
   const id = Number(useParams().id);
   const { can } = useAuth();
-  const { data: p, error, reload } = useLoad(() => api.get<Product & { material: string | null; skus: Sku[] }>(`/admin/products/${id}`), [id]);
+  const merch = can('merchandiser');
+  const { data: p, error, reload } = useLoad(() => api.get<Product & { skus: Sku[] }>(`/admin/products/${id}`), [id]);
   const { data: brand } = useLoad(() => (p ? api.get<Brand>(`/admin/brands/${p.brandId}`) : Promise.resolve(undefined)), [p?.brandId]);
   const { data: rules } = useLoad(() => (p ? api.get<Rule[]>(`/admin/price-rules?brandId=${p.brandId}`) : Promise.resolve([])), [p?.brandId]);
+  const { data: tree } = useLoad(loadCategories);
   const [edit, setEdit] = useState<Sku | 'new' | null>(null);
+  const [editing, setEditing] = useState(false);
+  const { run, busy } = useAction();
   if (error) return <Page title="款式"><ErrorBox error={error} /></Page>;
   if (!p) return <Page title="款式">加载中…</Page>;
   const wf = brand ? wholesaleFactor(rules, brand.id) : undefined;
+  const cat = tree?.flatMap((t) => t.children.map((c) => ({ ...c, top: t.name }))).find((c) => c.id === p.categoryId);
+  const priced = p.skus.some((s) => s.listPrice);
+  const blockers = [!p.categoryId && '还没有选分类', !priced && '没有带官网价的规格', !p.active && '款式已停用'].filter(Boolean) as string[];
+  const setListed = async (listed: boolean) => { if (await run(() => api.patch(`/admin/products/${id}`, { listed }), listed ? '已上架到商城' : '已下架')) reload(); };
   return (
-    <Page crumbs={[{ to: '/brands', label: '商品 / 品牌' }, ...(brand ? [{ to: `/brands/${brand.id}`, label: brand.nameZh }] : [])]}
-      title={p.name} sub={[p.series, p.modelNo, p.category, p.material].filter(Boolean).join(' · ') || undefined}
-      actions={can('merchandiser') && <Btn kind="primary" onClick={() => setEdit('new')}>+ 加规格</Btn>}>
+    <Page crumbs={[{ to: '/products', label: '商品库' }, ...(brand ? [{ to: `/brands/${brand.id}`, label: brand.nameZh }] : [])]}
+      title={<>{p.name} {p.listed ? <Tag tone="green">已上架</Tag> : <Tag>未上架</Tag>}{!p.active && <Tag tone="red">停用</Tag>}</>}
+      sub={[p.series, p.modelNo, p.material].filter(Boolean).join(' · ') || undefined}
+      actions={merch && <>
+        <Btn onClick={() => setEditing(true)}>编辑款式</Btn>
+        <Btn onClick={() => setEdit('new')}>+ 加规格</Btn>
+        {p.listed ? <Btn disabled={busy} onClick={() => setListed(false)}>下架</Btn> : <Btn kind="primary" disabled={busy || blockers.length > 0} onClick={() => setListed(true)}>上架到商城</Btn>}
+      </>}>
+      {!p.listed && blockers.length > 0 && <Note tone="warn">还不能上架：{blockers.join('、')}。</Note>}
+      <div className="cols">
+        <Card className="grow2" title="商城展示">
+          <div className="img-row" style={{ marginBottom: 14 }}>
+            {p.images.length === 0 && <span className="muted">还没有图片（没有图片也能上架，商城会显示占位图）</span>}
+            {p.images.map((u, i) => <a key={u + i} href={u} target="_blank" rel="noreferrer noopener" title={i === 0 ? '主图' : undefined}><Thumb src={u} size={88} alt={`${p.name} 图 ${i + 1}`} /></a>)}
+          </div>
+          <KV cols={3} items={[
+            ['分类', cat ? `${cat.top} › ${cat.name}` : <span className="wait">未分类</span>],
+            ['标签', p.tags.length ? <span className="row-gap" style={{ gap: 4 }}>{p.tags.map((t) => <StatusTag key={t} map={PRODUCT_TAG} value={t} />)}</span> : '—'],
+            ['上架时间', dt(p.listedAt)],
+            ['采购方式', p.procurement ? PROCUREMENT[p.procurement] : brand ? `按品牌（${PROCUREMENT[brand.defaultProcurement]}）` : '—'],
+            ['稀缺度', p.scarcity ? '★'.repeat(p.scarcity) : '普通'],
+            ['官网', p.sourceUrl ? <a href={p.sourceUrl} target="_blank" rel="noreferrer noopener">打开官网页面</a> : '—'],
+          ]} />
+          {p.description && <p style={{ margin: '14px 0 0', whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{p.description}</p>}
+        </Card>
+      </div>
       <Card title="规格与官网价" extra={<span className="muted">改官网价会自动记录价格历史</span>}>
         <Table<Sku>
           rows={p.skus}
@@ -219,13 +254,60 @@ export function ProductDetail() {
             { title: '官网含税价', align: 'right', render: (s) => yen(s.listPrice) },
             { title: '同行供货价（参考）', align: 'right', render: (s) => (s.listPrice && wf ? `${yen(Math.round(s.listPrice * wf))}（${factor(wf)}）` : '—') },
             { title: '库存', render: (s) => ({ unknown: '未知', in_stock: '有货', out_of_stock: '缺货' } as Record<string, string>)[s.stockStatus] ?? s.stockStatus },
-            { title: '', render: (s) => can('merchandiser') && <Btn kind="link" onClick={() => setEdit(s)}>编辑</Btn> },
+            { title: '', render: (s) => merch && <Btn kind="link" onClick={() => setEdit(s)}>编辑</Btn> },
           ]}
         />
       </Card>
-      {p.sourceUrl && <p className="muted">官网：<a href={p.sourceUrl} target="_blank" rel="noreferrer noopener">{p.sourceUrl}</a></p>}
       <SkuModal key={edit === 'new' ? 'new' : edit?.id ?? 'none'} sku={edit} productId={id} onClose={() => setEdit(null)} onDone={() => { setEdit(null); reload(); }} />
+      <ProductEdit key={`${p.id}-${editing}`} open={editing} product={p} tree={tree} brand={brand} onClose={() => setEditing(false)} onDone={() => { setEditing(false); reload(); }} />
     </Page>
+  );
+}
+
+function ProductEdit({ open, product: p, tree, brand, onClose, onDone }: { open: boolean; product: Product; tree?: CategoryNode[]; brand?: Brand; onClose(): void; onDone(): void }) {
+  const f = useForm({
+    name: p.name, series: p.series ?? '', modelNo: p.modelNo ?? '', material: p.material ?? '', sourceUrl: p.sourceUrl ?? '',
+    procurement: p.procurement ?? '', scarcity: String(p.scarcity), categoryId: p.categoryId ? String(p.categoryId) : '',
+    images: p.images.join('\n'), description: p.description ?? '', active: p.active ? '1' : '0',
+  });
+  const [tags, setTags] = useState<string[]>(p.tags);
+  const { run, busy } = useAction();
+  const images = f.v.images.split(/[\n|]+/).map((s) => s.trim()).filter(Boolean);
+  const badImage = images.find((u) => !/^https?:\/\//i.test(u));
+  const submit = async () => {
+    const r = await run(() => api.patch(`/admin/products/${p.id}`, {
+      name: f.v.name.trim(), series: str(f.v.series) ?? null, modelNo: str(f.v.modelNo) ?? null, material: str(f.v.material) ?? null,
+      sourceUrl: str(f.v.sourceUrl) ?? null, procurement: str(f.v.procurement) ?? null, scarcity: num(f.v.scarcity),
+      categoryId: num(f.v.categoryId) ?? null, images, tags, description: str(f.v.description) ?? null, active: f.v.active === '1',
+    }), '已保存');
+    if (r) onDone();
+  };
+  return (
+    <Modal title="编辑款式" open={open} onClose={onClose} width={760} footer={<><Btn onClick={onClose}>取消</Btn><Btn kind="primary" disabled={busy || !f.v.name.trim() || !!badImage} onClick={submit}>保存</Btn></>}>
+      <FormGrid>
+        <Field label="款式名称"><Input {...f.bind('name')} /></Field>
+        <Field label="系列"><Input {...f.bind('series')} /></Field>
+        <Field label="型号"><Input {...f.bind('modelNo')} /></Field>
+        <Field label="分类"><CategorySelect tree={tree} value={f.v.categoryId} onChange={(v) => f.setV((s) => ({ ...s, categoryId: v }))} placeholder="未分类" /></Field>
+        <Field label="材质"><Input {...f.bind('material')} /></Field>
+        <Field label="采购方式"><Select {...f.bind('procurement')} placeholder={`按品牌（${brand?.defaultProcurement ?? '—'}）`} options={Object.entries(PROCUREMENT)} /></Field>
+        <Field label="稀缺度"><Select {...f.bind('scarcity')} options={[['0', '普通'], ['1', '★'], ['2', '★★'], ['3', '★★★']]} /></Field>
+        <Field label="状态" hint="停用后不能下单，也不在商城显示"><Select {...f.bind('active')} options={[['1', '启用'], ['0', '停用']]} /></Field>
+        <Field label="标签" wide>
+          <span className="row-gap">
+            {Object.entries(PRODUCT_TAG).map(([k, [label]]) => (
+              <label key={k} className="check"><input type="checkbox" checked={tags.includes(k)} onChange={(e) => setTags((t) => (e.target.checked ? [...t, k] : t.filter((x) => x !== k)))} />{label}</label>
+            ))}
+          </span>
+        </Field>
+        <Field label="图片链接" wide hint={badImage ? <span className="bad">"{badImage.slice(0, 40)}" 需以 http(s):// 开头</span> : '每行一个链接，第一张是主图'}>
+          <TextArea rows={4} {...f.bind('images')} placeholder="https://…" style={{ fontSize: 12 }} />
+        </Field>
+        {images.length > 0 && !badImage && <div className="field-wide img-row">{images.slice(0, 12).map((u, i) => <Thumb key={u + i} src={u} size={64} />)}</div>}
+        <Field label="官网链接" wide><Input {...f.bind('sourceUrl')} /></Field>
+        <Field label="商品说明" wide><TextArea rows={4} {...f.bind('description')} /></Field>
+      </FormGrid>
+    </Modal>
   );
 }
 

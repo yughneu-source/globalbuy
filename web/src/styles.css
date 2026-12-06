@@ -158,3 +158,21 @@ textarea.input { resize: vertical; }
 /* 登录 */
 .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .login .card { width: 100%; max-width: 380px; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
+
+/* 商品 */
+.thumb { border-radius: 8px; object-fit: cover; background: #F3F4F6; border: 1px solid var(--line2); display: inline-block; vertical-align: middle; flex: none; }
+.thumb-empty { display: inline-flex; align-items: center; justify-content: center; color: #9AA4B8; font-size: 11px; }
+.pager { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.prod-cell { display: flex; align-items: center; gap: 10px; }
+.prod-cell > div { min-width: 0; }
+.tree-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line2); flex-wrap: wrap; }
+.tree-top:first-child { border-top: 0; }
+.tree-kids { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 6px 4px 12px; font-size: 13px; background: #fff; }
+.chip.off { opacity: .55; }
+.chip button { border: 0; background: none; cursor: pointer; color: var(--primary-dark); padding: 2px 6px; font-size: 12px; }
+.img-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.drop { border: 2px dashed #D0D5DD; border-radius: 12px; padding: 26px 16px; text-align: center; background: #FAFBFC; }
+.drop.over { border-color: var(--primary); background: #EFF6FF; }
+.steps { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.steps b { color: var(--text); }

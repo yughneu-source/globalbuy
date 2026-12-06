@@ -12,6 +12,8 @@ import { OrdersService } from '../orders/orders.service';
 
 type Status = 'open' | 'quoted' | 'waiting' | 'ordered' | 'closed';
 const QUOTE_VALID_HOURS = 24;
+/** 当前操作人是员工时返回其 id（客户在商城自己提交的需求没有登记人） */
+const staffId = () => { const u = contextUser(); return u?.type === 'admin' ? u.id : null; };
 
 export interface DemandInput {
   customerId: number; description: string; brandId?: number; images?: string[]; links?: string[]; qty?: number; maxPrice?: number;
@@ -34,7 +36,7 @@ export class DemandsService {
     return this.db.transaction(async (tx) => {
       const [d] = await tx.insert(demandRequests).values({
         ...input, requestNo: tempNo(), images: input.images ?? [], links: input.links ?? [], qty: input.qty ?? 1,
-        createdBy: contextUser()?.id ?? null,
+        createdBy: staffId(),
       }).returning();
       const [row] = await tx.update(demandRequests).set({ requestNo: businessNo('D', d.id) }).where(eq(demandRequests.id, d.id)).returning();
       return row;
@@ -69,7 +71,7 @@ export class DemandsService {
   async claim(id: number) {
     const d = await this.get(id);
     this.assertOpen(d.status);
-    return this.patch(id, { assigneeId: contextUser()?.id ?? null });
+    return this.patch(id, { assigneeId: staffId() });
   }
 
   /** 找到商品后报价（系统自动算利润）；超过客户最高价时提示 */
@@ -83,7 +85,7 @@ export class DemandsService {
     const row = await this.patch(id, {
       status: 'quoted', brandId: result.brandId, skuId: result.skuId, listPrice: result.listPrice, unitPrice: result.unitPrice,
       priceFactor: result.priceFactor, procurement: result.procurement, estMargin: result.margin.marginRate,
-      quoteNote: q.note ?? null, quotedAt: new Date(), assigneeId: d.assigneeId ?? contextUser()?.id ?? null,
+      quoteNote: q.note ?? null, quotedAt: new Date(), assigneeId: d.assigneeId ?? staffId(),
     });
     await audit(this.db, 'demand', id, 'quoted', { unitPrice: result.unitPrice, margin: result.margin.marginRate });
     return {
@@ -100,16 +102,16 @@ export class DemandsService {
   }
 
   /** 客户确认报价 → 生成订单（同一事务） */
-  async convert(id: number, opts: { payMode?: 'full' | 'credit'; route?: 'jp_direct' | 'cbec' | 'hk_transit'; addressId?: number; currency?: string }) {
+  async convert(id: number, opts: { payMode?: 'full' | 'credit'; route?: 'jp_direct' | 'cbec' | 'hk_transit'; addressId?: number; currency?: string }, by: { channel?: string; customerId?: number } = {}) {
     return this.db.transaction(async (tx) => {
       const [d] = await tx.select().from(demandRequests).where(eq(demandRequests.id, id)).for('update');
-      if (!d) throw notFound('需求单', id);
+      if (!d || (by.customerId && d.customerId !== by.customerId)) throw notFound('需求单', id);
       if (d.status !== 'quoted' || !d.unitPrice || !d.listPrice || !d.brandId) throw conflict('not_quoted', '需求单尚未报价');
       if (!d.quotedAt || Date.now() - d.quotedAt.getTime() > QUOTE_VALID_HOURS * 3600 * 1000) {
         throw new DomainError('quote_expired', `报价已超过 ${QUOTE_VALID_HOURS} 小时，请重新报价`);
       }
       const order = await this.orders.create({
-        customerId: d.customerId, channel: 'admin', remark: `需求单 ${d.requestNo}`, ...opts,
+        customerId: d.customerId, channel: by.channel ?? 'admin', remark: `需求单 ${d.requestNo}`, ...opts,
         items: [{
           skuId: d.skuId ?? undefined, brandId: d.brandId, listPrice: d.listPrice, unitPriceOverride: d.unitPrice,
           procurement: d.procurement ?? undefined, qty: d.qty, description: d.description, demandId: d.id,

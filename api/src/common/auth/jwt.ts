@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface TokenPayload {
   sub: number;
-  typ: 'admin' | 'buyer';
+  typ: 'admin' | 'buyer' | 'customer';
   ver: number;      // token_version：账号的版本号变化后旧令牌全部失效
   role?: string;
   iat: number;
@@ -33,7 +33,7 @@ export function verifyToken(token: string, secret: string, now = Date.now()): To
     if (h.alg !== 'HS256') return null;
     const p = JSON.parse(Buffer.from(body, 'base64url').toString()) as TokenPayload;
     if (typeof p.exp !== 'number' || p.exp * 1000 <= now) return null;
-    if (p.typ !== 'admin' && p.typ !== 'buyer') return null;
+    if (p.typ !== 'admin' && p.typ !== 'buyer' && p.typ !== 'customer') return null;
     if (!Number.isInteger(p.sub) || !Number.isInteger(p.ver)) return null;
     return p;
   } catch {

@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "api",
-    "web"
+    "web",
+    "shop"
   ],
   "scripts": {
     "dev": "npm run start:dev -w api",
@@ -12,6 +13,8 @@
     "db:migrate": "npm run db:migrate -w api",
     "db:seed": "npm run db:seed -w api",
     "dev:web": "npm run dev -w web",
-    "build:web": "npm run build -w web"
+    "build:web": "npm run build -w web",
+    "dev:shop": "npm run dev -w shop",
+    "build:shop": "npm run build -w shop"
   }
 }

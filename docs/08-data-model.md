@@ -2,7 +2,7 @@
 
 表结构以代码为准：[`api/src/db/schema.ts`](../api/src/db/schema.ts)（Drizzle ORM），迁移 SQL 在 [`api/drizzle/`](../api/drizzle/)。
 
-**M1 已实现 29 张表**（含登录用的 `admin_users`、`login_codes`，需求单 `demand_requests`，结算用的 `settlements`、`settlement_lines`、`settlement_payments`）；以下按计划放到后续：`virtual_cards`（M2）、`rpa_jobs`（M3）。
+**M1 已实现 30 张表**（含商品分类 `categories`，登录用的 `admin_users`、`login_codes`，需求单 `demand_requests`，结算用的 `settlements`、`settlement_lines`、`settlement_payments`）；以下按计划放到后续：`virtual_cards`（M2）、`rpa_jobs`（M3）。
 
 ## 1. 约定
 
@@ -48,10 +48,10 @@ erDiagram
 
 | 模块 | 表 | 说明 |
 |---|---|---|
-| 商品 | brands, products, skus, sku_price_history | 品牌 → 款式 → 规格；官网价变化留历史 |
+| 商品 | brands, categories, products, skus, sku_price_history | 品牌 → 款式 → 规格；官网价变化留历史；两级分类，款式带标签、说明和上架状态 |
 | 报价 | price_rules, fx_rates | 同行 = 含税价 × 折扣；零售 = 含税价 × (1 + 上浮)；优先级 规格 > 款式 > 品牌 |
 | 采购渠道 | purchase_channels, channel_brand_discounts | 商场 / 门店 / 官网，按品牌配置折扣、排除品牌 |
-| 客户 | customers, customer_addresses, demand_requests | 三类客户共用一张表；需求单用于"发图找货"和配货排队 |
+| 客户 | customers, customer_addresses, demand_requests | 三类客户共用一张表（含商城登录邮箱与密码）；需求单用于"发图找货"和配货排队 |
 | 订单 | orders, order_items, payments | 订单明细级别区分采购类型 A/B/C，记录下单时的价格和预估净利 |
 | 买手 | buyers, buyer_tasks, task_events, virtual_cards | 一个订单明细对应一个采购任务；状态变化全部留痕 |
 | 自动下单 | rpa_jobs | 失败自动转人工（转成 B 类任务） |

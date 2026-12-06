@@ -15,6 +15,7 @@ import { NewOrder } from './pages/NewOrder';
 import { OrderDetail } from './pages/OrderDetail';
 import { Orders } from './pages/Orders';
 import { PriceRules } from './pages/PriceRules';
+import { Categories, ProductImport, Products } from './pages/Products';
 import { Receipts } from './pages/Receipts';
 import { SettlementDetail, Settlements } from './pages/Settlements';
 import { Tax } from './pages/Tax';
@@ -53,7 +54,10 @@ export function App() {
         <Route path="settlements/:id" element={<Guard roles={SETTLE}><SettlementDetail /></Guard>} />
         <Route path="brands" element={<Brands />} />
         <Route path="brands/:id" element={<BrandDetail />} />
+        <Route path="products" element={<Products />} />
+        <Route path="products/import" element={<Guard roles={['merchandiser']}><ProductImport /></Guard>} />
         <Route path="products/:id" element={<ProductDetail />} />
+        <Route path="categories" element={<Categories />} />
         <Route path="price-rules" element={<PriceRules />} />
         <Route path="channels" element={<Channels />} />
         <Route path="customers" element={<Guard roles={CUSTOMERS}><Customers /></Guard>} />

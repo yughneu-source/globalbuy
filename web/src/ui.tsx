@@ -139,6 +139,29 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
   );
 }
 
+// ---------- 商品图 ----------
+
+/** 商品缩略图：外链图片不带来源页，加载失败时显示占位 */
+export function Thumb({ src, size = 44, alt = '' }: { src?: string | null; size?: number; alt?: string }) {
+  const [bad, setBad] = useState(false);
+  useEffect(() => setBad(false), [src]);
+  const style = { width: size, height: size };
+  if (!src || bad) return <span className="thumb thumb-empty" style={style} aria-hidden="true">无图</span>;
+  return <img className="thumb" style={style} src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} />;
+}
+
+/** 分页 */
+export function Pager({ page, pageSize, total, onPage }: { page: number; pageSize: number; total: number; onPage(p: number): void }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  return (
+    <div className="pager">
+      <span className="muted">共 {total} 条 · 第 {page} / {pages} 页</span>
+      <Btn className="btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>上一页</Btn>
+      <Btn className="btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>下一页</Btn>
+    </div>
+  );
+}
+
 // ---------- 表格 ----------
 
 export interface Col<T> { title: ReactNode; render: (r: T) => ReactNode; align?: 'right'; width?: number }

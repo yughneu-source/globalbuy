@@ -5,8 +5,8 @@ import { APP_CONFIG, AppConfig } from '../config';
 import { DB } from '../db.module';
 import { setContextUser } from '../request-context';
 import { Db } from '../../db/client';
-import { adminUsers, buyers } from '../../db/schema';
-import { AuthUser, BUYER_API, IS_PUBLIC, ROLES } from './decorators';
+import { adminUsers, buyers, customers } from '../../db/schema';
+import { AuthUser, BUYER_API, CUSTOMER_API, IS_PUBLIC, ROLES } from './decorators';
 import { verifyToken } from './jwt';
 import { AdminRole } from './roles';
 
@@ -16,6 +16,7 @@ const unauthorized = (message = '请先登录') => new UnauthorizedException({ c
  * 全局守卫（默认拒绝）：
  *  - @Public 的接口放行
  *  - @BuyerApi 的接口只接受买手令牌，且买手需为 active
+ *  - @CustomerApi 的接口只接受客户令牌，且客户的商城账号需为开通状态
  *  - 其余接口只接受员工令牌，按 @Roles 检查角色（super_admin 总是允许）
  *  - 每次请求都核对账号状态和 token_version，冻结 / 离职 / 退出全部设备后立即失效
  */
@@ -39,8 +40,16 @@ export class AuthGuard implements CanActivate {
     if (!p) throw unauthorized('登录已过期，请重新登录');
 
     const buyerApi = this.reflector.getAllAndOverride<boolean>(BUYER_API, targets) ?? false;
+    const customerApi = this.reflector.getAllAndOverride<boolean>(CUSTOMER_API, targets) ?? false;
     let user: AuthUser;
-    if (buyerApi) {
+    if (customerApi) {
+      if (p.typ !== 'customer') throw new ForbiddenException({ code: 'forbidden', message: '仅限商城客户使用' });
+      const [c] = await this.db.select({ id: customers.id, name: customers.name, ver: customers.tokenVersion, email: customers.portalEmail, active: customers.portalActive })
+        .from(customers).where(eq(customers.id, p.sub));
+      if (!c || c.ver !== p.ver || !c.email) throw unauthorized('登录已失效，请重新登录');
+      if (!c.active) throw new ForbiddenException({ code: 'portal_disabled', message: '商城账号已停用，请联系客户经理' });
+      user = { type: 'customer', id: c.id, name: c.name };
+    } else if (buyerApi) {
       if (p.typ !== 'buyer') throw new ForbiddenException({ code: 'forbidden', message: '仅限买手使用' });
       const [b] = await this.db.select().from(buyers).where(eq(buyers.id, p.sub));
       if (!b || b.tokenVersion !== p.ver) throw unauthorized('登录已失效，请重新登录');

@@ -11,6 +11,7 @@ export interface AppConfig {
   jwtSecret: string;
   adminTokenTtl: number;   // 秒
   buyerTokenTtl: number;   // 秒
+  customerTokenTtl: number; // 秒
   smsDevEcho: boolean;     // 开发用：验证码直接返回（生产必须关闭）
 }
 
@@ -32,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     jwtSecret: env.JWT_SECRET ?? '',
     adminTokenTtl: num(env.ADMIN_TOKEN_TTL, 12 * 3600),
     buyerTokenTtl: num(env.BUYER_TOKEN_TTL, 7 * 24 * 3600),
+    customerTokenTtl: num(env.CUSTOMER_TOKEN_TTL, 7 * 24 * 3600),
     smsDevEcho: env.SMS_DEV_ECHO === '1',
   };
   if (!cfg.databaseUrl) throw new Error('DATABASE_URL 未设置');

@@ -2,6 +2,8 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { z } from 'zod';
 import { Roles } from '../../common/auth/decorators';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
+import { PRODUCT_TAGS } from '../../domain/import';
+import { CatalogAdminService } from './catalog-admin.service';
 import { CatalogService } from './catalog.service';
 import { QuoteService } from './quote.service';
 
@@ -11,6 +13,8 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const proc = z.enum(['A', 'B', 'C']);
 const custType = z.enum(['retail', 'wholesale', 'overseas']);
 
+const tagList = z.array(z.enum(PRODUCT_TAGS));
+
 const skuSchema = z.object({
   color: z.string().optional(), size: z.string().optional(), skuCode: z.string().optional(),
   listPrice: yen.positive().optional(), stockStatus: z.string().optional(),
@@ -19,8 +23,19 @@ const productSchema = z.object({
   brandId: z.number().int().positive(), name: z.string().min(1), series: z.string().optional(),
   modelNo: z.string().optional(), category: z.string().optional(), material: z.string().optional(),
   images: z.array(z.string()).optional(), sourceUrl: z.string().optional(), procurement: proc.optional(),
+  categoryId: z.number().int().positive().optional(), tags: tagList.optional(), description: z.string().optional(),
   scarcity: z.number().int().min(0).max(3).optional(), skus: z.array(skuSchema).optional(),
 });
+const imageList = z.array(z.string().regex(/^https?:\/\//i, '图片链接需以 http(s):// 开头')).max(20);
+const productPatch = z.object({
+  name: z.string().min(1), series: z.string().nullable(), modelNo: z.string().nullable(), material: z.string().nullable(),
+  images: imageList, sourceUrl: z.string().nullable(), procurement: proc.nullable(), scarcity: z.number().int().min(0).max(3),
+  categoryId: z.number().int().positive().nullable(), tags: tagList, description: z.string().nullable(),
+  active: z.boolean(), listed: z.boolean(),
+}).partial();
+const categorySchema = z.object({ name: z.string().trim().min(1).max(30), parentId: z.number().int().positive().nullable().optional(), sort: z.number().int().optional() });
+const importSchema = z.object({ rows: z.array(z.record(z.string(), z.unknown())).max(5000), dryRun: z.boolean().optional() });
+const flag = (v?: string) => (v === '1' || v === 'true' ? true : v === '0' || v === 'false' ? false : undefined);
 const brandPatch = z.object({
   nameZh: z.string(), nameEn: z.string(), category: z.string(), siteUrl: z.string().nullable(),
   defaultProcurement: proc, limitNote: z.string().nullable(), logisticsNote: z.string().nullable(),
@@ -49,7 +64,7 @@ const quoteSchema = z.object({
 
 @Controller('admin')
 export class CatalogController {
-  constructor(private readonly catalog: CatalogService, private readonly quotes: QuoteService) {}
+  constructor(private readonly catalog: CatalogService, private readonly quotes: QuoteService, private readonly admin: CatalogAdminService) {}
 
   @Get('brands') listBrands(@Query('q') q?: string) { return this.catalog.listBrands(q); }
   @Get('brands/:id') getBrand(@Param('id', idParam) id: number) { return this.catalog.getBrand(id); }
@@ -59,6 +74,35 @@ export class CatalogController {
   @Get('brands/:id/channels') brandChannels(@Param('id', idParam) id: number) { return this.catalog.brandDiscounts(id); }
 
   @Roles('merchandiser') @Post('products') createProduct(@Body(new ZodPipe(productSchema)) p: z.infer<typeof productSchema>) { return this.catalog.createProduct(p); }
+  // ---------- 分类 ----------
+  @Get('categories') categories() { return this.admin.categoryTree(); }
+  @Roles('merchandiser') @Post('categories') createCategory(@Body(new ZodPipe(categorySchema)) c: z.infer<typeof categorySchema>) { return this.admin.createCategory(c); }
+  @Roles('merchandiser') @Patch('categories/:id') updateCategory(@Param('id', idParam) id: number,
+    @Body(new ZodPipe(z.object({ name: z.string().trim().min(1).max(30), sort: z.number().int(), active: z.boolean() }).partial())) c: { name?: string; sort?: number; active?: boolean }) {
+    return this.admin.updateCategory(id, c);
+  }
+  @Roles('merchandiser') @Delete('categories/:id') deleteCategory(@Param('id', idParam) id: number) { return this.admin.deleteCategory(id); }
+
+  // ---------- 商品管理（跨品牌列表、上下架、批量导入） ----------
+  @Get('catalog/products') manageProducts(@Query() q: Record<string, string>) {
+    return this.admin.listProducts({
+      brandId: q.brandId ? Number(q.brandId) : undefined, categoryId: q.categoryId ? Number(q.categoryId) : undefined,
+      listed: flag(q.listed), tag: q.tag || undefined, q: q.q?.trim() || undefined, uncategorized: q.uncategorized === '1',
+      page: q.page ? Number(q.page) : undefined, pageSize: q.pageSize ? Number(q.pageSize) : undefined,
+    });
+  }
+  @Roles('merchandiser') @Post('catalog/products/listing')
+  bulkListing(@Body(new ZodPipe(z.object({ ids: z.array(z.number().int().positive()).min(1).max(500), listed: z.boolean() }))) b: { ids: number[]; listed: boolean }) {
+    return this.admin.bulkListing(b.ids, b.listed);
+  }
+  @Get('catalog/import-template') importTemplate() { return this.admin.importTemplate(); }
+  @Roles('merchandiser') @Post('catalog/import') importProducts(@Body(new ZodPipe(importSchema)) b: z.infer<typeof importSchema>) {
+    return this.admin.importProducts(b.rows, { dryRun: b.dryRun });
+  }
+  @Roles('merchandiser') @Patch('products/:id') updateProduct(@Param('id', idParam) id: number, @Body(new ZodPipe(productPatch)) p: z.infer<typeof productPatch>) {
+    return this.admin.updateProduct(id, p);
+  }
+
   @Get('products') listProducts(@Query('brandId') brandId?: string) { return this.catalog.listProducts(brandId ? Number(brandId) : undefined); }
   @Get('products/:id') getProduct(@Param('id', idParam) id: number) { return this.catalog.getProduct(id); }
   @Roles('merchandiser') @Post('products/:id/skus') addSku(@Param('id', idParam) id: number, @Body(new ZodPipe(skuSchema)) s: z.infer<typeof skuSchema>) {

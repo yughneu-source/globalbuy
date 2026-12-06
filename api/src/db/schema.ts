@@ -114,6 +114,15 @@ export const brands = pgTable('brands', {
   notes: text('notes'),
 });
 
+/** 商品分类（两级）：全站统一，商城按它导航 */
+export const categories = pgTable('categories', {
+  id: id(),
+  parentId: ref('parent_id'),
+  name: text('name').notNull(),
+  sort: integer('sort').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+}, (t) => [uniqueIndex().on(t.parentId, t.name)]);
+
 export const products = pgTable('products', {
   id: id(),
   brandId: ref('brand_id').notNull().references(() => brands.id),
@@ -127,8 +136,13 @@ export const products = pgTable('products', {
   procurement: procurementType('procurement'),
   scarcity: smallint('scarcity').notNull().default(0),
   active: boolean('active').notNull().default(true),
+  categoryId: ref('category_id').references(() => categories.id),   // 二级分类
+  tags: textArr('tags'),                                             // hot / new / limited / allocation
+  description: text('description'),
+  listed: boolean('listed').notNull().default(false),               // 是否在商城上架
+  listedAt: ts('listed_at'),
   createdAt: createdAt(),
-}, (t) => [index().on(t.brandId), uniqueIndex().on(t.brandId, t.modelNo)]);
+}, (t) => [index().on(t.brandId), uniqueIndex().on(t.brandId, t.modelNo), index().on(t.listed, t.categoryId)]);
 
 export const skus = pgTable('skus', {
   id: id(),
@@ -199,6 +213,14 @@ export const customers = pgTable('customers', {
   creditLimit: yen('credit_limit').notNull().default(0),
   deposit: yen('deposit').notNull().default(0),
   source: text('source'),
+  // 商城登录（同行批发门户）：未设置邮箱 = 未开通
+  portalEmail: text('portal_email').unique(),
+  portalPasswordHash: text('portal_password_hash'),
+  portalActive: boolean('portal_active').notNull().default(true),
+  portalFailedLogins: integer('portal_failed_logins').notNull().default(0),
+  portalLockedUntil: ts('portal_locked_until'),
+  portalLastLoginAt: ts('portal_last_login_at'),
+  tokenVersion: integer('token_version').notNull().default(0),
   createdAt: createdAt(),
 });
 

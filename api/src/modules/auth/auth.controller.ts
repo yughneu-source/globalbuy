@@ -23,8 +23,13 @@ export class AuthController {
     return this.svc.buyerLogin(b.phone, b.code);
   }
 
-  @Get('me') me(@CurrentUser() u: AuthUser) { return this.svc.me(u.type, u.id); }
-  @Post('logout-all') logoutAll(@CurrentUser() u: AuthUser) { return this.svc.logoutAll(u.type, u.id); }
+  @Public() @Post('customer/login')
+  customerLogin(@Body(new ZodPipe(z.object({ email: z.string().min(3), password: z.string().min(1) }))) b: { email: string; password: string }) {
+    return this.svc.customerLogin(b.email, b.password);
+  }
+
+  @Get('me') me(@CurrentUser() u: AuthUser) { return this.svc.me('admin', u.id); }
+  @Post('logout-all') logoutAll(@CurrentUser() u: AuthUser) { return this.svc.logoutAll('admin', u.id); }
   @Post('password') password(@CurrentUser() u: AuthUser,
     @Body(new ZodPipe(z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1) }))) b: { oldPassword: string; newPassword: string }) {
     return this.svc.changePassword(u.id, b.oldPassword, b.newPassword);

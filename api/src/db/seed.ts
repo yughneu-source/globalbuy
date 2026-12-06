@@ -3,6 +3,7 @@
  *  - data/brands.csv 中的 92 个品牌
  *  - 同行供货价 → 同行报价规则（原价 = 1.0，9 折 = 0.9 …）
  *  - 日本仓、香港仓
+ *  - 商品分类（两级）
  * 可重复执行（已存在的品牌按编号更新）。
  */
 import 'dotenv/config';
@@ -11,7 +12,7 @@ import path from 'node:path';
 import { parse } from 'csv-parse/sync';
 import { and, eq, isNull } from 'drizzle-orm';
 import { createDb, Db } from './client';
-import { brands, priceRules, warehouses } from './schema';
+import { brands, categories, priceRules, warehouses } from './schema';
 
 type Row = Record<string, string>;
 
@@ -29,6 +30,27 @@ export function parseSupplyFactor(v: string): number | null {
   const m = s.match(/^(\d+(?:\.\d+)?)折$/);
   if (!m) return null;
   return Number(m[1]) / 10;
+}
+
+/** 商城分类（一级 → 二级）；已存在的不改动，后台可增删改 */
+export const CATEGORY_TREE: [string, string[]][] = [
+  ['包袋', ['手提包', '单肩 / 斜挎包', '双肩包', '托特包', '钱包 / 卡包', '旅行包']],
+  ['珠宝首饰', ['项链', '戒指', '手链 / 手镯', '耳饰', '胸针', '珍珠']],
+  ['腕表', ['女表', '男表', '表带 / 配件']],
+  ['服饰', ['外套 / 羽绒', '上装', '下装', '连衣裙', '针织']],
+  ['鞋履', ['运动鞋', '高跟 / 平底鞋', '靴子', '凉鞋 / 拖鞋']],
+  ['配饰', ['围巾 / 丝巾', '腰带', '帽子', '眼镜', '小皮具 / 挂饰']],
+  ['美妆护肤', ['护肤', '彩妆', '香水']],
+];
+
+export async function seedCategories(db: Db): Promise<void> {
+  for (const [i, [name, children]] of CATEGORY_TREE.entries()) {
+    let [parent] = await db.select().from(categories).where(and(isNull(categories.parentId), eq(categories.name, name)));
+    if (!parent) [parent] = await db.insert(categories).values({ name, sort: (i + 1) * 10 }).returning();
+    for (const [j, child] of children.entries()) {
+      await db.insert(categories).values({ parentId: parent.id, name: child, sort: (j + 1) * 10 }).onConflictDoNothing();
+    }
+  }
 }
 
 export async function seed(db: Db, csvPath: string): Promise<{ brands: number; rules: number }> {
@@ -69,6 +91,7 @@ export async function seed(db: Db, csvPath: string): Promise<{ brands: number; r
     { code: 'JP-TYO', name: '东京仓', country: 'JP' },
     { code: 'HK-01', name: '香港仓', country: 'HK' },
   ]).onConflictDoNothing();
+  await seedCategories(db);
   return { brands: rows.length, rules: ruleCount };
 }
 

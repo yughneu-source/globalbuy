@@ -39,6 +39,10 @@ export class PartiesController {
     }
     return this.svc.updateCustomer(id, c);
   }
+  @Roles('cs', 'wholesale_manager') @Post('customers/:id/portal-account') portal(@Param('id', idParam) id: number,
+    @Body(new ZodPipe(z.object({ email: z.string().email().optional(), password: z.string().optional(), active: z.boolean().optional() }))) b: { email?: string; password?: string; active?: boolean }) {
+    return this.svc.setPortalAccount(id, b);
+  }
   @Roles('cs', 'wholesale_manager') @Post('customers/:id/addresses') addAddress(@Param('id', idParam) id: number, @Body(new ZodPipe(addressSchema)) a: z.infer<typeof addressSchema>) {
     return this.svc.addAddress(id, a);
   }

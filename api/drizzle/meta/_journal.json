@@ -22,6 +22,13 @@
       "when": 1796535836462,
       "tag": "0002_demands_settlements",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796540922240,
+      "tag": "0003_catalog_shop",
+      "breakpoints": true
     }
   ]
 }
