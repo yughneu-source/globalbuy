@@ -50,7 +50,7 @@ beforeAll(async () => {
   c.toteSku = (await t.call('post', '/admin/products', t.rootToken, { brandId: c.dior, name: 'Book Tote 中号', skus: [{ listPrice: 500_000 }] })).skus[0].id;
   c.loveSku = (await t.call('post', '/admin/products', t.rootToken, { brandId: c.cartier, name: 'LOVE 手镯', skus: [{ listPrice: 1_000_000 }] })).skus[0].id;
   c.customer = (await t.call('post', '/admin/customers', t.rootToken, { type: 'wholesale', name: '上海某买手店', currency: 'JPY', creditLimit: 5_000_000 })).id;
-  c.buyer = (await t.call('post', '/admin/buyers', t.rootToken, { name: '买手甲', phone: '090-1000-0001', city: '东京', level: 'regular', perOrderLimit: 2_000_000 })).id;
+  c.buyer = (await t.call('post', '/admin/buyers', t.rootToken, { name: '买手甲', phone: '090-1000-0001', city: '东京', level: 3, perOrderLimit: 2_000_000, commissionRate: 0.02 })).id;
   tok.buyer = await buyerLogin(t, '090-1000-0001');
 });
 afterAll(async () => { await t?.close(); });
@@ -235,7 +235,7 @@ describe('后台界面用到的查询接口', () => {
     expect(tasks[0]).toMatchObject({ buyerName: '买手甲', overdue: false });
     expect(tasks.map((x: { brandName: string }) => x.brandName)).toContain('卡地亚');
 
-    const senior = (await t.call('post', '/admin/buyers', tok.purchase_lead, { name: '资深乙', phone: '090-2000-0002', city: '东京', level: 'senior', perOrderLimit: 3_000_000, brandIds: [c.cartier] })).id;
+    const senior = (await t.call('post', '/admin/buyers', tok.purchase_lead, { name: '资深乙', phone: '090-2000-0002', city: '东京', level: 5, perOrderLimit: 3_000_000, commissionRate: 0.02, brandIds: [c.cartier] })).id;
     const o = await t.call('post', '/admin/orders', tok.cs, { customerId: c.customer, payMode: 'credit', items: [{ skuId: c.loveSku, qty: 1, procurement: 'C' }] });
     await t.call('post', `/admin/orders/${o.id}/confirm-credit`, tok.finance, {});
     const task = (await t.call('get', `/admin/orders/${o.id}`, tok.cs)).tasks[0];
@@ -244,7 +244,7 @@ describe('后台界面用到的查询接口', () => {
     expect(cands.map((x: { id: number }) => x.id)).toEqual([senior]);
     expect(cands[0]).toMatchObject({ brandRelation: true, excluded: false, successRate: null });
 
-    await sql(`update buyers set level = 'senior' where id = $1`, [c.buyer]);
+    await sql(`update buyers set level = 5 where id = $1`, [c.buyer]);
     await sql(`update buyer_tasks set channel_id = (select id from purchase_channels limit 1)`);
     await sql(`update buyer_tasks set accepted_at = now() where buyer_id = $1`, [c.buyer]);
     // 买手甲近 30 天在同一门店买卡地亚 1 次：不排除；达到 3 次后排除

@@ -15,6 +15,7 @@ export const NAV: { to: string; label: string; roles?: Role[] }[] = [
   { to: '/price-rules', label: '报价规则' },
   { to: '/channels', label: '采购渠道' },
   { to: '/customers', label: '客户', roles: ['cs', 'wholesale_manager', 'finance'] },
+  { to: '/credit-requests', label: '授信审批', roles: ['wholesale_manager', 'finance'] },
   { to: '/buyers', label: '买手', roles: ['purchase_lead'] },
   { to: '/users', label: '员工账号', roles: ['super_admin'] },
 ];

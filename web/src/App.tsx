@@ -1,3 +1,4 @@
+import { CreditRequests } from './pages/CreditRequests';
 import { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Role, useAuth } from './auth';
@@ -62,6 +63,7 @@ export function App() {
         <Route path="channels" element={<Channels />} />
         <Route path="customers" element={<Guard roles={CUSTOMERS}><Customers /></Guard>} />
         <Route path="customers/:id" element={<Guard roles={CUSTOMERS}><CustomerDetail /></Guard>} />
+        <Route path="credit-requests" element={<Guard roles={['wholesale_manager', 'finance']}><CreditRequests /></Guard>} />
         <Route path="buyers" element={<Guard roles={['purchase_lead']}><Buyers /></Guard>} />
         <Route path="users" element={<Guard roles={['super_admin']}><Users /></Guard>} />
         <Route path="account" element={<Account />} />

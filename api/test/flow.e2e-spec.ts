@@ -59,8 +59,8 @@ describe('GlobalBuy M1 业务流程', () => {
     ctx.loveSku = love.skus[0].id; ctx.toteSku = tote.skus[0].id; ctx.reedSku = reed.skus[0].id;
 
     ctx.novice = (await post('/admin/buyers', { name: '新手买手', phone: '090-0000-0001', city: '东京' })).id;
-    ctx.regular = (await post('/admin/buyers', { name: '熟练买手', phone: '090-0000-0002', city: '东京', level: 'regular', perOrderLimit: 1_500_000 })).id;
-    ctx.senior = (await post('/admin/buyers', { name: '资深买手', phone: '090-0000-0003', city: '东京', level: 'senior', perOrderLimit: 3_000_000 })).id;
+    ctx.regular = (await post('/admin/buyers', { name: '熟练买手', phone: '090-0000-0002', city: '东京', level: 3, perOrderLimit: 1_500_000, commissionRate: 0.02 })).id;
+    ctx.senior = (await post('/admin/buyers', { name: '资深买手', phone: '090-0000-0003', city: '东京', level: 5, perOrderLimit: 3_000_000, commissionRate: 0.02 })).id;
     buyerTokens[ctx.novice] = await buyerLogin(t, '090-0000-0001');
     buyerTokens[ctx.regular] = await buyerLogin(t, '090 0000 0002'); // 手机号格式不同也能登录
     buyerTokens[ctx.senior] = await buyerLogin(t, '09000000003');

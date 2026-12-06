@@ -8,6 +8,7 @@ type Action =
   | { kind: 'task_overdue'; refId: number; no: string; description: string; buyerName: string | null; deadline: string }
   | { kind: 'receipt_flagged'; refId: number; no: string | null; description: string; flags: string[]; diff: number | null }
   | { kind: 'directed_waiting'; refId: number; no: string; description: string; budget: number }
+  | { kind: 'credit_request'; refId: number; no: string; customerName: string; currentLimit: number; requestedLimit: number }
   | { kind: 'order_review'; refId: number; no: string; description: string; customerName: string; margin: number | null }
   | { kind: 'shipment_docs'; refId: number; no: string; shippedAt: string; missingExport: boolean; missingTracking: boolean; itemCount: number };
 
@@ -38,8 +39,9 @@ export function Dashboard() {
       case 'task_overdue': return ['任务超时', 'red', a.description, `买手 ${a.buyerName ?? '—'} 已超时 ${duration(-minutesFromNow(a.deadline))}`, '改派'];
       case 'receipt_flagged': return ['凭证有问题', 'amber', a.description,
         [a.flags.map((f) => RECEIPT_FLAG[f] ?? f).join('、'), a.diff && a.diff > 0 ? `超预算 ${yen(a.diff)}` : ''].filter(Boolean).join(' · '), '核验'];
-      case 'directed_waiting': return ['C 类待定向', 'blue', a.description, `预算 ${yen(a.budget)}，需资深买手`, '指派'];
+      case 'directed_waiting': return ['C 类待定向', 'blue', a.description, `预算 ${yen(a.budget)}，需 4 级以上买手`, '指派'];
       case 'order_review': return ['利润低于下限', 'amber', a.description, a.margin === null ? a.customerName : `${a.customerName} · 预估净利 ${pct(a.margin)}`, '审核'];
+      case 'credit_request': return ['授信待审批', 'blue', a.customerName, `${yen(a.currentLimit)} → ${yen(a.requestedLimit)}`, '审批'];
       case 'shipment_docs': return ['缺出口单据', 'red', `${a.itemCount} 件商品`,
         `${dt(a.shippedAt)} 发货，未登记${[a.missingExport && '出口许可书', a.missingTracking && '运单号'].filter(Boolean).join('、')}`, '补录'];
     }
@@ -48,6 +50,7 @@ export function Dashboard() {
     if (a.kind === 'task_overdue' || a.kind === 'directed_waiting') nav(`/dispatch?task=${a.refId}`);
     else if (a.kind === 'receipt_flagged') nav('/receipts');
     else if (a.kind === 'order_review') nav(`/orders/${a.refId}`);
+    else if (a.kind === 'credit_request') nav('/credit-requests');
     else nav(`/warehouse?tab=shipments&shipment=${a.refId}`);
   };
 

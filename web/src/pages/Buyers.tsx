@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react';
 import { api, qs } from '../api';
-import { BUYER_LEVEL, BUYER_STATUS, dt, pct, yen } from '../format';
+import { BUYER_LEVEL, BUYER_STATUS, dt, LEVEL_DEFAULTS, levelTone, pct, yen } from '../format';
 import { brandLabel, loadBrands } from '../pickers';
 import { Btn, Card, ErrorBox, Field, FormGrid, Input, Modal, num, Page, Select, StatusTag, str, Table, Tag, useAction, useForm, useLoad } from '../ui';
 
 interface Buyer {
-  id: number; name: string; phone: string; lineId: string | null; city: string; areas: string[] | null; brandIds: number[]; level: string;
+  id: number; name: string; phone: string; lineId: string | null; city: string; areas: string[] | null; brandIds: number[]; level: number;
   perOrderLimit: number; creditScore: number; deposit: number; commissionRate: number; status: string; createdAt: string;
 }
 
-/** 买手档案：等级决定能接的任务（C 类只派资深）；单笔额度决定抢单大厅能看到的任务 */
+/** 买手档案：等级 1–5 决定默认额度、佣金和能接的任务（C 类只派 4 级以上）；单笔额度决定抢单大厅能看到的任务 */
 export function Buyers() {
   const [status, setStatus] = useState('active');
   const [q, setQ] = useState('');
@@ -19,7 +19,7 @@ export function Buyers() {
   const [edit, setEdit] = useState<Buyer | 'new' | null>(null);
   const rows = data?.filter((b) => !q || [b.name, b.phone, b.city, ...(b.areas ?? [])].some((s) => s.toLowerCase().includes(q.toLowerCase())));
   return (
-    <Page title="买手" sub="新手只能抢额度内的 B 类单；资深可接 C 类配货定向单。超时一次扣信用分。买手用手机号 + 验证码登录买手端。"
+    <Page title="买手" sub="买手分 1–5 级：只能抢单笔额度内的 B 类单；4 级以上可接 C 类配货定向单。超时一次扣信用分。买手用手机号 + 验证码登录买手端。"
       actions={<Btn kind="primary" onClick={() => setEdit('new')}>+ 登记买手</Btn>}>
       <Card>
         <div className="filters" style={{ marginBottom: 12 }}>
@@ -33,7 +33,7 @@ export function Buyers() {
           onRow={(b) => setEdit(b)}
           cols={[
             { title: '姓名', render: (b) => <b>{b.name}</b> },
-            { title: '等级', render: (b) => <Tag tone={b.level === 'senior' ? 'purple' : b.level === 'regular' ? 'blue' : 'gray'}>{BUYER_LEVEL[b.level]}</Tag> },
+            { title: '等级', render: (b) => <Tag tone={levelTone(b.level)}>{BUYER_LEVEL[b.level] ?? b.level}</Tag> },
             { title: '状态', render: (b) => <StatusTag map={BUYER_STATUS} value={b.status} /> },
             { title: '城市 / 区域', render: (b) => `${b.city}${b.areas?.length ? ` · ${b.areas.join('、')}` : ''}` },
             { title: '品牌关系', render: (b) => <span style={{ whiteSpace: 'normal', display: 'block', maxWidth: 220 }}>{b.brandIds.map((i) => brandName.get(i) ?? `#${i}`).join('、') || '—'}</span> },
@@ -55,7 +55,7 @@ function BuyerModal({ buyer, onClose, onDone }: { buyer: Buyer | 'new' | null; o
   const { data: brands } = useLoad(loadBrands);
   const f = useForm({
     name: b?.name ?? '', phone: b?.phone ?? '', lineId: b?.lineId ?? '', city: b?.city ?? '东京', areas: b?.areas?.join('、') ?? '',
-    level: b?.level ?? 'novice', perOrderLimit: String(b?.perOrderLimit ?? 300000), deposit: String(b?.deposit ?? 0),
+    level: String(b?.level ?? 1), perOrderLimit: String(b?.perOrderLimit ?? 300000), deposit: String(b?.deposit ?? 0),
     commissionRate: String(+((b?.commissionRate ?? 0.02) * 100).toFixed(2)), status: b?.status ?? 'active', creditScore: String(b?.creditScore ?? 100),
   });
   const [brandIds, setBrandIds] = useState<number[]>(b?.brandIds ?? []);
@@ -64,7 +64,7 @@ function BuyerModal({ buyer, onClose, onDone }: { buyer: Buyer | 'new' | null; o
   const submit = async () => {
     const body: Record<string, unknown> = {
       name: f.v.name.trim(), phone: f.v.phone.trim(), lineId: str(f.v.lineId), city: f.v.city.trim(),
-      areas: f.v.areas.split(/[、,，\s]+/).map((x) => x.trim()).filter(Boolean), brandIds, level: f.v.level,
+      areas: f.v.areas.split(/[、,，\s]+/).map((x) => x.trim()).filter(Boolean), brandIds, level: Number(f.v.level),
       perOrderLimit: num(f.v.perOrderLimit), deposit: num(f.v.deposit), commissionRate: (num(f.v.commissionRate) ?? 2) / 100,
     };
     if (b) { body.status = f.v.status; body.creditScore = num(f.v.creditScore); }
@@ -79,7 +79,12 @@ function BuyerModal({ buyer, onClose, onDone }: { buyer: Buyer | 'new' | null; o
         <Field label="LINE ID"><Input {...f.bind('lineId')} /></Field>
         <Field label="城市"><Input {...f.bind('city')} /></Field>
         <Field label="常去区域" hint="用顿号分隔"><Input {...f.bind('areas')} placeholder="银座、新宿" /></Field>
-        <Field label="等级"><Select {...f.bind('level')} options={Object.entries(BUYER_LEVEL)} /></Field>
+        <Field label="等级" hint="改等级会把额度、佣金填成该级默认值，可再手动改">
+          <Select value={f.v.level} options={Object.entries(BUYER_LEVEL)} onChange={(e) => {
+            const d = LEVEL_DEFAULTS[Number(e.target.value)];
+            f.setV((s) => ({ ...s, level: e.target.value, perOrderLimit: String(d.perOrderLimit), commissionRate: String(+(d.commissionRate * 100).toFixed(2)) }));
+          }} />
+        </Field>
         <Field label="单笔额度（日元）"><Input type="number" min={0} {...f.bind('perOrderLimit')} /></Field>
         <Field label="保证金（日元）"><Input type="number" min={0} {...f.bind('deposit')} /></Field>
         <Field label="佣金率（%）"><Input type="number" step="0.1" min={0} max={20} {...f.bind('commissionRate')} /></Field>

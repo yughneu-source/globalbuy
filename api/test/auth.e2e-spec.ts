@@ -89,13 +89,15 @@ describe('角色权限', () => {
     await t.call('get', '/admin/brands', warehouse); // 品牌目录所有员工可看
   });
 
-  it('客服能建客户，但不能改授信额度；财务可以', async () => {
+  it('客服能建客户，但不能动授信额度和保证金；授信额度只能走申请', async () => {
     const c = await t.call('post', '/admin/customers', cs, { type: 'wholesale', name: '同行X' });
     const r = await t.call('patch', `/admin/customers/${c.id}`, cs, { creditLimit: 5_000_000 }, 400);
-    expect(r.code).toBe('forbidden_field');
+    expect(r.code).toBe('use_credit_request');
+    expect((await t.call('patch', `/admin/customers/${c.id}`, finance, { creditLimit: 5_000_000 }, 400)).code).toBe('use_credit_request');
+    await t.call('post', `/admin/customers/${c.id}/credit-requests`, cs, { requestedLimit: 1_000_000 }, 403);
+    expect((await t.call('patch', `/admin/customers/${c.id}`, cs, { deposit: 100_000 }, 400)).code).toBe('forbidden_field');
     await t.call('patch', `/admin/customers/${c.id}`, cs, { phone: '021-0000' });
-    const ok = await t.call('patch', `/admin/customers/${c.id}`, finance, { creditLimit: 5_000_000 });
-    expect(ok.creditLimit).toBe(5_000_000);
+    expect((await t.call('patch', `/admin/customers/${c.id}`, finance, { deposit: 100_000 })).deposit).toBe(100_000);
   });
 
   it('审计日志记录操作人', async () => {

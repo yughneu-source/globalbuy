@@ -4,8 +4,9 @@
  */
 import {
   pgTable, pgEnum, bigserial, bigint, text, boolean, timestamp, integer, smallint,
-  numeric, jsonb, date, char, customType, uniqueIndex, index, primaryKey,
+  numeric, jsonb, date, char, customType, uniqueIndex, index, primaryKey, check,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 /** numeric(6,4) ↔ number */
 const rate = customType<{ data: number; driverData: string }>({
@@ -43,7 +44,7 @@ export const taskStatus = pgEnum('task_status', [
 export const dispatchMode = pgEnum('dispatch_mode', ['grab', 'assign', 'directed']);
 export const shipRoute = pgEnum('ship_route', ['jp_direct', 'cbec', 'hk_transit']);
 export const taxStatus = pgEnum('tax_status', ['pending_docs', 'ready', 'filed', 'refunded', 'rejected']);
-export const buyerLevel = pgEnum('buyer_level', ['novice', 'regular', 'senior']);
+export const creditRequestStatus = pgEnum('credit_request_status', ['pending', 'approved', 'rejected', 'cancelled']);
 export const demandStatus = pgEnum('demand_status', ['open', 'quoted', 'waiting', 'ordered', 'closed']);
 export const settlementKind = pgEnum('settlement_kind', ['buyer_commission', 'wholesale_statement']);
 export const settlementStatus = pgEnum('settlement_status', ['draft', 'confirmed', 'partially_paid', 'paid']);
@@ -225,6 +226,22 @@ export const customers = pgTable('customers', {
   createdAt: createdAt(),
 });
 
+
+/** 授信额度调整申请：额度 ≤ 审批线（默认 200 万日元）由财务批准，超过需超级管理员；申请人不能自己批 */
+export const creditRequests = pgTable('credit_requests', {
+  id: id(),
+  customerId: ref('customer_id').notNull().references(() => customers.id),
+  currentLimit: yen('current_limit').notNull(),
+  requestedLimit: yen('requested_limit').notNull(),
+  reason: text('reason'),
+  status: creditRequestStatus('status').notNull().default('pending'),
+  requestedBy: ref('requested_by').notNull().references(() => adminUsers.id),
+  decidedBy: ref('decided_by').references(() => adminUsers.id),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decisionNote: text('decision_note'),
+  createdAt: createdAt(),
+}, (t) => [index('credit_requests_customer_idx').on(t.customerId), index('credit_requests_status_idx').on(t.status)]);
+
 export const customerAddresses = pgTable('customer_addresses', {
   id: id(),
   customerId: ref('customer_id').notNull().references(() => customers.id),
@@ -324,7 +341,7 @@ export const buyers = pgTable('buyers', {
   city: text('city').notNull(),
   areas: textArr('areas'),
   brandIds: bigint('brand_ids', { mode: 'number' }).array().notNull().default([]),
-  level: buyerLevel('level').notNull().default('novice'),
+  level: smallint('level').notNull().default(1),       // 1–5 级；4 级以上可接定向（配货 / 稀缺款）任务
   perOrderLimit: yen('per_order_limit').notNull().default(300000),
   creditScore: integer('credit_score').notNull().default(100),
   deposit: yen('deposit').notNull().default(0),
@@ -332,7 +349,7 @@ export const buyers = pgTable('buyers', {
   status: text('status').notNull().default('active'),
   tokenVersion: integer('token_version').notNull().default(0),
   createdAt: createdAt(),
-});
+}, (t) => [check('buyers_level_range', sql`${t.level} between 1 and 5`)]);
 
 export const buyerTasks = pgTable('buyer_tasks', {
   id: id(),

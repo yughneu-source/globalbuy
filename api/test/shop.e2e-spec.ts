@@ -129,6 +129,10 @@ describe('商城账号', () => {
   it('客户经理开通；客户资料不含密码哈希', async () => {
     c.cust = (await t.call('post', '/admin/customers', tok.wholesale_manager, { type: 'wholesale', name: '上海某买手店', currency: 'JPY', creditLimit: 1_500_000 })).id;
     c.other = (await t.call('post', '/admin/customers', tok.wholesale_manager, { type: 'wholesale', name: '另一家同行', currency: 'JPY' })).id;
+    // 新建时填的授信额度生成授信申请，财务批准后生效
+    const pending = await t.call('get', `/admin/credit-requests?status=pending&customerId=${c.cust}`, tok.finance);
+    expect(pending).toMatchObject([{ requestedLimit: 1_500_000, currentLimit: 0, needsSuperAdmin: false }]);
+    await t.call('post', `/admin/credit-requests/${pending[0].id}/decide`, tok.finance, { approve: true });
     await t.call('post', `/admin/customers/${c.cust}/portal-account`, tok.wholesale_manager, { email: 'shop@example.com' }, 400);
     await t.call('post', `/admin/customers/${c.cust}/portal-account`, tok.wholesale_manager, { email: 'shop@example.com', password: 'short' }, 400);
     await t.call('post', `/admin/customers/${c.cust}/portal-account`, tok.finance, { email: 'shop@example.com', password: 'Shoppass123' }, 403);

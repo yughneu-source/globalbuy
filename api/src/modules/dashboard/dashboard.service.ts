@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
-import { canSeeProfit, customerScope } from '../../common/auth/scope';
+import { canSeeProfit, customerScope, hasRole } from '../../common/auth/scope';
+import { contextUser } from '../../common/request-context';
 import { DB } from '../../common/db.module';
 import { todayJst } from '../../common/util';
 import { Db } from '../../db/client';
 import {
-  buyers, buyerTasks, customers, demandRequests, inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger,
+  buyers, buyerTasks, creditRequests, customers, demandRequests, inbounds, orderItems, orders, purchaseRecords, shipments, taxLedger,
 } from '../../db/schema';
 import { periodOf } from '../../domain/tax';
 import { jstRange } from '../settlements/allocation';
@@ -86,7 +87,7 @@ export class DashboardService {
     };
   }
 
-  /** 需要马上处理：超时任务、凭证有标记、C 类待定向、利润待审核、发货缺出口单据 */
+  /** 需要马上处理：超时任务、凭证有标记、C 类待定向、利润待审核、授信待审批、发货缺出口单据 */
   private async actions() {
     const overdue = await this.db.select({
       id: buyerTasks.id, no: buyerTasks.taskNo, description: orderItems.description, buyerName: buyers.name, deadline: buyerTasks.deadline,
@@ -111,6 +112,12 @@ export class DashboardService {
       margin: sql<number | null>`(select min(est_margin)::float from order_items oi where oi.order_id = ${orders.id} and oi.margin_warning)`,
     }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId)).where(and(eq(orders.status, 'quoting'), customerScope(customers.ownerId))).orderBy(asc(orders.id)).limit(10);
 
+    // 待审批的授信申请（只给财务 / 超级管理员看）
+    const credit = hasRole(contextUser(), 'finance') ? await this.db.select({
+      id: creditRequests.id, customerName: customers.name, currentLimit: creditRequests.currentLimit, requestedLimit: creditRequests.requestedLimit,
+    }).from(creditRequests).innerJoin(customers, eq(customers.id, creditRequests.customerId))
+      .where(eq(creditRequests.status, 'pending')).orderBy(asc(creditRequests.id)).limit(10) : [];
+
     const docs = await this.db.select({
       id: shipments.id, no: shipments.shipmentNo, shippedAt: shipments.shippedAt,
       missingExport: sql<boolean>`${shipments.exportDeclarationNo} is null`, missingTracking: sql<boolean>`${shipments.trackingNo} is null`,
@@ -123,6 +130,7 @@ export class DashboardService {
       ...flagged.map((r) => ({ kind: 'receipt_flagged' as const, refId: r.id, no: r.no, description: r.description, flags: r.flags, diff: r.budget ? r.paidAmount - r.budget : null })),
       ...directed.map((r) => ({ kind: 'directed_waiting' as const, refId: r.id, no: r.no, description: r.description, budget: r.budget })),
       ...review.map((r) => ({ kind: 'order_review' as const, refId: r.id, no: r.no, description: r.description, customerName: r.customerName, margin: profit ? r.margin : null })),
+      ...credit.map((r) => ({ kind: 'credit_request' as const, refId: r.id, no: `#${r.id}`, customerName: r.customerName, currentLimit: r.currentLimit, requestedLimit: r.requestedLimit })),
       ...docs.map((r) => ({ kind: 'shipment_docs' as const, refId: r.id, no: r.no, shippedAt: r.shippedAt, missingExport: r.missingExport, missingTracking: r.missingTracking, itemCount: r.itemCount })),
     ];
   }

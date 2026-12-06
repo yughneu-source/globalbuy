@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { APP_CONFIG, AppConfig } from '../../common/config';
 import { DB } from '../../common/db.module';
@@ -12,6 +12,7 @@ import {
 import { conflict, DomainError, notFound } from '../../domain/errors';
 import { hasRole } from '../../common/auth/scope';
 import { contextUser } from '../../common/request-context';
+import { DIRECTED_MIN_LEVEL } from '../../domain/buyer-level';
 import { bestChannel } from '../../domain/pricing';
 import { ACTIVE_TASK, assertTaskTransition, TaskStatus } from '../../domain/status';
 import { receiptFlags } from '../../domain/tax';
@@ -113,7 +114,7 @@ export class DispatchService {
   }
 
   /**
-   * 指派候选买手：在岗、额度够（定向任务只要资深），
+   * 指派候选买手：在岗、额度够（定向任务只要 4 级以上），
    * 有该品牌关系的优先；近 30 天在同一门店买过该品牌 3 次及以上的排除（避免账户被品牌限购）。
    */
   async candidates(taskId: number) {
@@ -122,7 +123,7 @@ export class DispatchService {
     const [channel] = t.channelId ? await this.db.select().from(purchaseChannels).where(eq(purchaseChannels.id, t.channelId)) : [];
     const list = await this.db.select().from(buyers).where(and(
       eq(buyers.status, 'active'), sql`${buyers.perOrderLimit} >= ${t.budget}`,
-      t.mode === 'directed' ? eq(buyers.level, 'senior') : undefined,
+      t.mode === 'directed' ? gte(buyers.level, DIRECTED_MIN_LEVEL) : undefined,
     ));
     if (!list.length) return [];
     const ids = list.map((b) => b.id);
@@ -204,13 +205,13 @@ export class DispatchService {
     });
   }
 
-  /** 采购主管指派 / 定向派单（C 类只能派给资深买手） */
+  /** 采购主管指派 / 定向派单（C 类只能派给 4 级以上买手） */
   async assign(taskId: number, buyerId: number, deadline?: Date) {
     const b = await this.activeBuyer(buyerId);
     return this.db.transaction(async (tx) => {
       const t = await this.getTask(taskId, tx);
       assertTaskTransition(t.status, 'accepted');
-      if (t.mode === 'directed' && b.level !== 'senior') throw new DomainError('senior_required', '配货 / 稀缺款只能派给资深买手');
+      if (t.mode === 'directed' && b.level < DIRECTED_MIN_LEVEL) throw new DomainError('senior_required', `配货 / 稀缺款只能派给 ${DIRECTED_MIN_LEVEL} 级以上买手`);
       if (t.budget > b.perOrderLimit) throw conflict('over_limit', `超过买手 ${b.name} 的单笔额度`);
       const [row] = await tx.update(buyerTasks).set({
         ...this.acceptFields(b, t, deadline), mode: t.mode === 'directed' ? 'directed' : 'assign',

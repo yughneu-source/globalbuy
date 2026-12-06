@@ -58,9 +58,9 @@ async function seedDemo() {
   const shop = await T('POST', '/admin/customers', { type: 'wholesale', name: '上海某买手店', currency: 'JPY', creditLimit: 20_000_000, deposit: 3_000_000 });
   const retail = await T('POST', '/admin/customers', { type: 'retail', name: '王女士', currency: 'CNY', phone: '138-0000-0000' });
 
-  const b1 = await T('POST', '/admin/buyers', { name: '佐藤', phone: '090-1000-0001', city: '东京', areas: ['新宿'], level: 'regular', perOrderLimit: 2_000_000 });
-  await T('POST', '/admin/buyers', { name: '陈静', phone: '090-1000-0002', city: '东京', areas: ['银座'], level: 'senior', perOrderLimit: 2_000_000, brandIds: [hermes, cartier] });
-  await T('POST', '/admin/buyers', { name: '山田', phone: '090-1000-0003', city: '东京', level: 'senior', perOrderLimit: 2_000_000 });
+  const b1 = await T('POST', '/admin/buyers', { name: '佐藤', phone: '090-1000-0001', city: '东京', areas: ['新宿'], level: 3, perOrderLimit: 2_000_000 });
+  await T('POST', '/admin/buyers', { name: '陈静', phone: '090-1000-0002', city: '东京', areas: ['银座'], level: 5, perOrderLimit: 2_000_000, brandIds: [hermes, cartier] });
+  await T('POST', '/admin/buyers', { name: '山田', phone: '090-1000-0003', city: '东京', level: 4, perOrderLimit: 2_000_000 });
   const code = await call('POST', '/auth/buyer/code', null, { phone: '090-1000-0001' });
   const buyer = (await call('POST', '/auth/buyer/login', null, { phone: '090-1000-0001', code: code.devCode })).token;
 
@@ -97,6 +97,9 @@ async function seedDemo() {
 
   // 5) 需求单
   await T('POST', '/admin/demands', { customerId: retail.id, brandId: dior, description: '客户发图：Lady Dior 中号 黑色 金扣', images: ['wx-0601.jpg'], maxPrice: 700_000 });
+  // 6) 授信申请：批发客户经理申请把额度调到 2500 万（超过 200 万，需超级管理员批）
+  const mgr = (await call('POST', '/auth/admin/login', null, { email: 'wholesale_manager@example.com', password: 'Staffpass123' })).token;
+  await call('POST', `/admin/customers/${shop.id}/credit-requests`, mgr, { requestedLimit: 25_000_000, reason: '年底备货' });
   return { buyerId: b1.id };
 }
 
@@ -106,7 +109,7 @@ const PAGES = [
   ['/dispatch', '派单看板'], ['/receipts', '凭证核验'], ['/warehouse?tab=inbound', '仓库'], ['/warehouse?tab=ship', '仓库'],
   ['/warehouse?tab=shipments', '仓库'], ['/tax', '退税台账'], ['/settlements', '结算'], ['/brands', '商品'], ['/brands/1', ''],
   ['/price-rules', '报价规则'], ['/channels', '采购渠道'], ['/customers', '客户'], ['/customers/1', '上海某买手店'], ['/buyers', '买手'],
-  ['/users', '员工账号'], ['/account', '修改密码'],
+  ['/credit-requests', '授信审批'], ['/users', '员工账号'], ['/account', '修改密码'],
 ];
 
 let failures = 0;
@@ -151,6 +154,13 @@ await page.waitForLoadState('networkidle');
 check(await page.getByText('C 类待定向').count() > 0, '工作台"需要马上处理"有 C 类待定向');
 check(await page.getByText('利润低于下限').count() > 0, '工作台有利润待审核');
 check(await page.getByText('缺出口单据').count() > 0, '工作台有缺出口单据');
+check(await page.getByText('授信待审批').count() > 0, '工作台有授信待审批');
+
+await page.goto(`${BASE}/credit-requests`);
+await page.getByRole('button', { name: '批准' }).first().click();
+check(await waitText('.toast, [role=status], body', '已批准'), '超级管理员批准超过 200 万的授信申请');
+await page.goto(`${BASE}/customers/1`);
+check(await waitText('main', '¥25,000,000'), '批准后客户授信额度更新');
 
 // 派单看板：给 C 类任务定向派单（推荐有爱马仕关系的陈静）
 await page.goto(`${BASE}/dispatch`);

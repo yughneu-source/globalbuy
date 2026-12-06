@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB } from '../../common/db.module';
+import { withLevelDefaults } from '../../domain/buyer-level';
 import { audit } from '../../common/audit';
 import { Db, DbOrTx } from '../../db/client';
 import { adminUsers, buyers, customerAddresses, customers, orders } from '../../db/schema';
@@ -155,12 +156,13 @@ export class PartiesService {
     const phone = normalizePhone(b.phone);
     const [dup] = await this.db.select().from(buyers).where(eq(buyers.phone, phone));
     if (dup) throw conflict('phone_taken', '该手机号已登记为买手');
-    const [row] = await this.db.insert(buyers).values({ ...b, phone }).returning();
+    const [row] = await this.db.insert(buyers).values(withLevelDefaults({ ...b, phone, level: b.level ?? 1 })).returning();
     return row;
   }
 
   async updateBuyer(id: number, patch: Partial<typeof buyers.$inferInsert>) {
     if (patch.phone) patch = { ...patch, phone: normalizePhone(patch.phone) };
+    patch = withLevelDefaults(patch); // 调整等级时，没指定的额度 / 佣金按新等级默认值
     const [row] = await this.db.update(buyers).set(patch).where(eq(buyers.id, id)).returning();
     if (!row) throw notFound('买手', id);
     await audit(this.db, 'buyer', id, 'updated', patch);

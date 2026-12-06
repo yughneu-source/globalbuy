@@ -4,6 +4,7 @@ import { api, qs } from '../api';
 import { useAuth } from '../auth';
 import { CUSTOMER_TYPE, dt, ORDER_STATUS, SETTLEMENT_STATUS, yen } from '../format';
 import { Btn, Card, ErrorBox, Field, FormGrid, Input, KV, Modal, num, Page, Select, Stat, StatusTag, str, Table, Tag, useAction, useForm, useLoad } from '../ui';
+import { CreditRequest, CreditTable } from './CreditRequests';
 import { OrderRow } from './Orders';
 
 interface Customer {
@@ -70,10 +71,11 @@ function CustomerForm({ open, customer, onClose, onDone }: { open: boolean; cust
       name: f.v.name.trim(), companyName: str(f.v.companyName), level: str(f.v.level), phone: str(f.v.phone), email: str(f.v.email),
       currency: f.v.currency, source: str(f.v.source),
     };
-    if (creditEditor) { body.creditLimit = num(f.v.creditLimit); body.deposit = num(f.v.deposit); }
+    if (creditEditor) body.deposit = num(f.v.deposit);
+    // 授信额度只在新建同行客户时填，会生成一张授信申请；之后调整走"申请调整授信"
+    if (creditEditor && !c && f.v.type === 'wholesale' && num(f.v.creditLimit)) body.creditLimit = num(f.v.creditLimit);
     if (c) body.kycStatus = f.v.kycStatus; else body.type = f.v.type;
-    // 只提交改过的授信字段，避免客服保存资料时被拒
-    if (c && body.creditLimit === c.creditLimit) delete body.creditLimit;
+    // 只提交改过的保证金，避免客服保存资料时被拒
     if (c && body.deposit === c.deposit) delete body.deposit;
     const r = await run(() => (c ? api.patch<Customer>(`/admin/customers/${c.id}`, body) : api.post<Customer>('/admin/customers', body)), '已保存');
     if (r) onDone(r.id);
@@ -90,10 +92,11 @@ function CustomerForm({ open, customer, onClose, onDone }: { open: boolean; cust
         <Field label="报价币种"><Select {...f.bind('currency')} options={['JPY', 'CNY', 'USD', 'HKD'].map((x) => [x, x])} /></Field>
         <Field label="来源"><Input {...f.bind('source')} placeholder="如 微信转介绍" /></Field>
         {c && <Field label="实名认证"><Select {...f.bind('kycStatus')} options={Object.entries(KYC).map(([k, [l]]) => [k, l])} /></Field>}
-        {creditEditor && <Field label="授信额度（日元）"><Input type="number" min={0} {...f.bind('creditLimit')} /></Field>}
+        {creditEditor && !c && f.v.type === 'wholesale' && <Field label="申请授信额度（日元）" hint="保存后生成授信申请，审批通过才生效"><Input type="number" min={0} {...f.bind('creditLimit')} /></Field>}
         {creditEditor && <Field label="保证金（日元）"><Input type="number" min={0} {...f.bind('deposit')} /></Field>}
       </FormGrid>
       {!creditEditor && <p className="muted" style={{ margin: 0 }}>授信额度和保证金由批发客户经理或财务设置。</p>}
+      {creditEditor && c && <p className="muted" style={{ margin: 0 }}>授信额度在客户页点"申请调整授信"，审批后生效。</p>}
     </Modal>
   );
 }
@@ -107,7 +110,8 @@ export function CustomerDetail() {
   const { data: credit, reload: reloadCredit } = useLoad(() => api.get<{ creditLimit: number; used: number; available: number }>(`/admin/customers/${id}/credit`), [id]);
   const { data: orders } = useLoad(() => api.get<OrderRow[]>(`/admin/orders?customerId=${id}`), [id]);
   const { data: statements } = useLoad(() => (can('finance', 'wholesale_manager') ? api.get<{ id: number; settlementNo: string; periodFrom: string; periodTo: string; amount: number; outstanding: number; status: string }[]>(`/admin/settlements?kind=wholesale_statement&customerId=${id}`) : Promise.resolve([])), [id]);
-  const [modal, setModal] = useState<null | 'edit' | 'address' | 'portal' | 'owner'>(null);
+  const { data: creditReqs, reload: reloadReqs } = useLoad(() => (can('finance', 'wholesale_manager') ? api.get<CreditRequest[]>(`/admin/credit-requests?customerId=${id}`) : Promise.resolve([])), [id]);
+  const [modal, setModal] = useState<null | 'edit' | 'address' | 'portal' | 'owner' | 'credit'>(null);
   if (error) return <Page title="客户"><ErrorBox error={error} /></Page>;
   if (!c) return <Page title="客户">加载中…</Page>;
   return (
@@ -117,6 +121,7 @@ export function CustomerDetail() {
         {!c.ownerId && can('cs', 'wholesale_manager') && !me?.roles.includes('super_admin') &&
           <Btn disabled={busy} onClick={() => run(() => api.post(`/admin/customers/${id}/claim`), '已认领，之后由你负责').then((x) => x && reload())}>认领</Btn>}
         {me?.roles.includes('super_admin') && <Btn onClick={() => setModal('owner')}>指定负责人</Btn>}
+        {c.type === 'wholesale' && can('wholesale_manager', 'finance') && <Btn onClick={() => setModal('credit')}>申请调整授信</Btn>}
         {can('cs', 'wholesale_manager', 'finance') && <Btn onClick={() => setModal('edit')}>编辑</Btn>}
         {can('cs', 'wholesale_manager') && <Btn onClick={() => setModal('address')}>+ 收货地址</Btn>}
         {can('cs', 'wholesale_manager') && <Btn kind="primary" onClick={() => nav('/orders/new')}>新建订单</Btn>}
@@ -151,6 +156,11 @@ export function CustomerDetail() {
           ]} />
         </Card>
       </div>
+      {!!creditReqs?.length && (
+        <Card title="授信申请">
+          <CreditTable rows={creditReqs} onChanged={() => { reload(); reloadCredit(); reloadReqs(); }} />
+        </Card>
+      )}
       <Card title="订单">
         <Table<OrderRow> rows={orders} rowKey={(o) => o.id} onRow={(o) => nav(`/orders/${o.id}`)} empty="暂无订单" cols={[
           { title: '订单号', render: (o) => o.orderNo },
@@ -174,6 +184,7 @@ export function CustomerDetail() {
       )}
       <p className="muted"><Link to="/customers">← 返回客户列表</Link></p>
       <CustomerForm key={`${c.id}-${modal}`} open={modal === 'edit'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); reloadCredit(); }} />
+      <CreditRequestModal key={`credit-${modal}`} open={modal === 'credit'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); reloadCredit(); reloadReqs(); }} />
       <OwnerModal key={`owner-${modal}`} open={modal === 'owner'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
       <PortalModal key={`portal-${modal}`} open={modal === 'portal'} customer={c} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
       <AddressModal open={modal === 'address'} customerId={c.id} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />
@@ -237,6 +248,27 @@ function OwnerModal({ open, customer, onClose, onDone }: { open: boolean; custom
       <Field label="负责人" hint="只有客服、批发客户经理可以负责客户；不选 = 放回公共池，所有客服可见可认领">
         <Select value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="公共池（未分配）" options={options} />
       </Field>
+    </Modal>
+  );
+}
+
+/** 申请调整授信额度：调低直接生效；调高需财务（≤200 万日元）或超级管理员审批 */
+function CreditRequestModal({ open, customer, onClose, onDone }: { open: boolean; customer: Customer; onClose(): void; onDone(): void }) {
+  const f = useForm({ requestedLimit: String(customer.creditLimit), reason: '' });
+  const { run, busy } = useAction();
+  const v = num(f.v.requestedLimit);
+  const submit = () => run(() => api.post<{ status: string }>(`/admin/customers/${customer.id}/credit-requests`, { requestedLimit: v, reason: str(f.v.reason) }),
+    v !== undefined && v < customer.creditLimit ? '额度已调低' : '已提交，等待审批').then((x) => x && onDone());
+  return (
+    <Modal title="申请调整授信" open={open} onClose={onClose} footer={<><Btn onClick={onClose}>取消</Btn>
+      <Btn kind="primary" disabled={busy || v === undefined || v === customer.creditLimit} onClick={submit}>提交</Btn></>}>
+      <FormGrid>
+        <Field label="当前额度"><Input disabled value={yen(customer.creditLimit)} /></Field>
+        <Field label="新额度（日元）" hint={v !== undefined && v > 2_000_000 ? '超过 200 万日元，需超级管理员审批' : v !== undefined && v < customer.creditLimit ? '调低直接生效' : '财务审批'}>
+          <Input type="number" min={0} {...f.bind('requestedLimit')} />
+        </Field>
+        <Field label="理由" wide><Input {...f.bind('reason')} placeholder="如：月采购量上升、回款记录良好" /></Field>
+      </FormGrid>
     </Modal>
   );
 }

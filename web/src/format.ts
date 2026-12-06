@@ -53,7 +53,14 @@ export const CUSTOMER_TYPE: Record<string, string> = { wholesale: '同行', reta
 export const PROCUREMENT: Record<string, string> = { A: 'A 类 · 官网下单', B: 'B 类 · 门店买手', C: 'C 类 · 配货定向' };
 export const ROUTE: Record<string, string> = { jp_direct: '日本直邮', cbec: '跨境电商', hk_transit: '香港中转' };
 export const MODE: Record<string, string> = { grab: '抢单', assign: '指派', directed: '定向' };
-export const BUYER_LEVEL: Record<string, string> = { novice: '新手', regular: '普通', senior: '资深' };
+/** 买手等级 1–5；4 级以上可接 C 类定向任务。默认额度 / 佣金与后端 domain/buyer-level.ts 一致 */
+export const BUYER_LEVEL: Record<number, string> = { 1: '1 级', 2: '2 级', 3: '3 级', 4: '4 级', 5: '5 级' };
+export const LEVEL_DEFAULTS: Record<number, { perOrderLimit: number; commissionRate: number }> = {
+  1: { perOrderLimit: 300_000, commissionRate: 0.02 }, 2: { perOrderLimit: 500_000, commissionRate: 0.0225 },
+  3: { perOrderLimit: 1_000_000, commissionRate: 0.025 }, 4: { perOrderLimit: 2_000_000, commissionRate: 0.0275 },
+  5: { perOrderLimit: 3_000_000, commissionRate: 0.03 },
+};
+export const levelTone = (l: number) => (l >= 4 ? 'purple' : l >= 2 ? 'blue' : 'gray') as 'purple' | 'blue' | 'gray';
 export const PAY_MODE: Record<string, string> = { full: '先付款', credit: '授信' };
 export const CHANNEL_KIND: Record<string, string> = { department_store: '百货商场', boutique: '品牌直营店', online: '官网' };
 export const ORDER_CHANNEL: Record<string, string> = { admin: '后台录入', miniapp: '零售小程序', wholesale_portal: '批发门户', overseas_web: '海外站', api: '接口' };

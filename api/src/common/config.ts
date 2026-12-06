@@ -8,6 +8,7 @@ export interface AppConfig {
   paymentFeeRateWholesale: number;
   buyerTimeoutPenalty: number;
   taskDeadlineHours: number;
+  creditApprovalThreshold: number; // 授信额度超过这个数（日元）需超级管理员批准，否则财务即可
   jwtSecret: string;
   adminTokenTtl: number;   // 秒
   buyerTokenTtl: number;   // 秒
@@ -30,6 +31,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     paymentFeeRateWholesale: num(env.PAYMENT_FEE_RATE_WHOLESALE, 0),
     buyerTimeoutPenalty: num(env.BUYER_TIMEOUT_PENALTY, 5),
     taskDeadlineHours: num(env.TASK_DEADLINE_HOURS, 6),
+    creditApprovalThreshold: num(env.CREDIT_APPROVAL_THRESHOLD, 2_000_000),
     jwtSecret: env.JWT_SECRET ?? '',
     adminTokenTtl: num(env.ADMIN_TOKEN_TTL, 12 * 3600),
     buyerTokenTtl: num(env.BUYER_TOKEN_TTL, 7 * 24 * 3600),

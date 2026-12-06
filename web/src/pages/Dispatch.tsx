@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
-import { BUYER_LEVEL, dt, duration, minutesFromNow, MODE, pct, RECEIPT_FLAG, TASK_STATUS, yen } from '../format';
+import { BUYER_LEVEL, levelTone, dt, duration, minutesFromNow, MODE, pct, RECEIPT_FLAG, TASK_STATUS, yen } from '../format';
 import { Btn, Card, ErrorBox, Input, KV, Note, Page, Select, StatusTag, Tag, useAction, useLoad } from '../ui';
 
 interface Task {
@@ -11,7 +11,7 @@ interface Task {
   channelId: number | null; channelName: string | null; channelCity: string | null; createdAt: string; overdue: boolean; receiptFlags: string[] | null;
 }
 interface Candidate {
-  id: number; name: string; level: string; city: string; perOrderLimit: number; creditScore: number; brandRelation: boolean; sameCity: boolean;
+  id: number; name: string; level: number; city: string; perOrderLimit: number; creditScore: number; brandRelation: boolean; sameCity: boolean;
   successRate: number | null; activeTasks: number; recentSameStore: number; excluded: boolean;
 }
 
@@ -59,7 +59,7 @@ export function Dispatch() {
   };
 
   return (
-    <Page title="派单看板" sub="B 类门店单进抢单大厅；C 类只定向派给资深买手；超时每分钟自动检查并改派"
+    <Page title="派单看板" sub="B 类门店单进抢单大厅；C 类只定向派给 4 级以上买手；超时每分钟自动检查并改派"
       actions={<>
         <Select aria-label="城市" value={city} onChange={(e) => setCity(e.target.value)} placeholder="全部城市" options={cities.map((c) => [c, c])} style={{ width: 'auto' }} />
         <Select aria-label="类型" value={kind} onChange={(e) => setKind(e.target.value)} placeholder="全部类型" options={[['B', 'B 类'], ['C', 'C 类']]} style={{ width: 'auto' }} />
@@ -89,7 +89,7 @@ export function Dispatch() {
         </section>
         <aside className="grow1" style={{ flex: '1 1 300px', maxWidth: 420 }}>
           {selected ? <TaskPanel key={selected.id} task={selected} onChanged={reload} /> : (
-            <Card><p className="muted" style={{ margin: 0 }}>点选左侧任务查看详情。待派单的任务可以在这里指派买手（C 类只推荐资深买手）。</p></Card>
+            <Card><p className="muted" style={{ margin: 0 }}>点选左侧任务查看详情。待派单的任务可以在这里指派买手（C 类只推荐 4 级以上买手）。</p></Card>
           )}
         </aside>
       </div>
@@ -116,14 +116,14 @@ function TaskPanel({ task: t, onChanged }: { task: Task; onChanged(): void }) {
       {waiting && (
         <>
           <div className="divider" style={{ margin: '14px 0 10px' }} />
-          <div className="strong" style={{ marginBottom: 10 }}>推荐买手{t.mode === 'directed' ? `（资深，有${t.brandName}关系优先）` : ''}</div>
+          <div className="strong" style={{ marginBottom: 10 }}>推荐买手{t.mode === 'directed' ? `（4 级以上，有${t.brandName}关系优先）` : ''}</div>
           <ErrorBox error={error} />
           <div className="stack" style={{ gap: 10 }}>
-            {cands?.length === 0 && <p className="muted" style={{ margin: 0 }}>没有符合条件的买手（在岗、额度够{t.mode === 'directed' ? '、资深' : ''}）。</p>}
+            {cands?.length === 0 && <p className="muted" style={{ margin: 0 }}>没有符合条件的买手（在岗、额度够{t.mode === 'directed' ? '、4 级以上' : ''}）。</p>}
             {cands?.map((b, i) => (
               <div key={b.id} className={`cand ${b.excluded ? 'excluded' : ''}`}>
                 <div>
-                  <b>{b.name}</b> <Tag tone={b.level === 'senior' ? 'purple' : 'gray'}>{BUYER_LEVEL[b.level]}</Tag>
+                  <b>{b.name}</b> <Tag tone={levelTone(b.level)}>{BUYER_LEVEL[b.level] ?? b.level}</Tag>
                   {b.brandRelation && <> <Tag tone="blue">有品牌关系</Tag></>}
                   <div className="muted small">
                     {b.city} · 成功率 {b.successRate === null ? '暂无' : pct(b.successRate, 0)} · 额度 {yen(b.perOrderLimit)} · 进行中 {b.activeTasks}
