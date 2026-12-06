@@ -19,6 +19,7 @@
 - [x] 管理后台前端（按原型：工作台、派单看板、订单详情……，[web/](../web/README.md)）
 - [x] 商品库补齐：两级分类、标签、Excel / CSV 批量导入、上下架
 - [x] 同行商城（[shop/](../shop/README.md)）：选品、下单、询价、对账单；图片暂用品牌官网图片链接
+- [x] 官网商品数据采集（[tools/collect](../tools/collect/README.md)）：MIKIMOTO、TASAKI、AHKAH、Longchamp、Burberry、BAO BAO / ISSEY MIYAKE 共 4273 款（[data/catalog](../data/catalog/README.md)）；其余签约品牌官网不允许程序访问，需手工整理
 - [ ] 零售小程序 / App（零售上浮比例待定）
 - [ ] 买手端小程序 / H5
 - [ ] 小票 OCR 对接、文件上传（对象存储）

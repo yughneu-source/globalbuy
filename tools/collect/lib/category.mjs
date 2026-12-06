@@ -50,5 +50,5 @@ export function categorize(name, path = [], { pathFirst = false } = {}) {
 
 /** 已知不收录的商品（礼品卡、包装、维修服务等） */
 export function isNonProduct(name) {
-  return /ギフトカード|ギフトボックス|ラッピング|ギフトバッグ|紙袋|ショッパー袋|修理|メンテナンス|サービス|e-?gift/i.test(name ?? '');
+  return /ギフトカード|ギフトボックス|ラッピング|ギフトバッグ|紙袋|ショッパー袋|修理|メンテナンス|サービス|アフターケア|aftercare|e-?gift/i.test(name ?? '');
 }

@@ -25,7 +25,7 @@ export default {
       // 名称在第一个"(颜色)"或" - 性别"之前
       const name = String(p.name ?? '').replace(/\s*\|.*$/, '').replace(/\s*(\([^)]*\)|-\s*(ウィメンズ|メンズ|キッズ|ベビー|ユニセックス)).*$/, '').trim();
       const gender = String(p.name ?? '').match(/-\s*(ウィメンズ|メンズ|キッズ|ベビー)/)?.[1];
-      if (gender === 'キッズ' || gender === 'ベビー') continue;
+      if (gender === 'キッズ' || gender === 'ベビー' || /ベビー|ベイビー|ボディオール|ロンパース|ビブ|デイウェア/.test(name)) continue;
       rows.push({
         brand: this.brand,
         name,
