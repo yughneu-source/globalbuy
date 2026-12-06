@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { audit } from '../../common/audit';
 import { DB } from '../../common/db.module';
 import { businessNo, tempNo } from '../../common/util';
@@ -22,7 +22,7 @@ export interface CreateOrderInput {
   route?: 'jp_direct' | 'cbec' | 'hk_transit';
   addressId?: number;
   remark?: string;
-  items: (Omit<QuoteInput, 'customerId'> & { qty: number; description?: string })[];
+  items: (Omit<QuoteInput, 'customerId'> & { qty: number; description?: string; demandId?: number })[];
 }
 
 export interface PaymentInput {
@@ -44,9 +44,11 @@ export class OrdersService {
     private readonly dispatch: DispatchService,
   ) {}
 
-  async create(input: CreateOrderInput) {
+  /** 建单；传入 tx 时在调用方事务内执行（如需求单转订单） */
+  async create(input: CreateOrderInput, outerTx?: DbOrTx) {
     if (!input.items.length) throw new DomainError('empty_order', '订单至少需要一件商品');
-    return this.db.transaction(async (tx) => {
+    const run = <T>(fn: (tx: DbOrTx) => Promise<T>) => (outerTx ? fn(outerTx) : this.db.transaction(fn));
+    return run(async (tx) => {
       const [c] = await tx.select().from(customers).where(eq(customers.id, input.customerId));
       if (!c) throw notFound('客户', input.customerId);
       const payMode = input.payMode ?? 'full';
@@ -58,7 +60,7 @@ export class OrdersService {
       const quoted = [];
       for (const it of input.items) {
         const q = await this.quotes.quote({ ...it, customerId: c.id }, tx);
-        quoted.push({ ...q, qty: it.qty, description: it.description ?? q.description });
+        quoted.push({ ...q, qty: it.qty, description: it.description ?? q.description, demandId: it.demandId ?? null });
       }
       const goodsAmount = quoted.reduce((s, q) => s + q.unitPrice * q.qty, 0);
       const currency = (input.currency ?? c.currency).toUpperCase();
@@ -73,7 +75,7 @@ export class OrdersService {
       }).returning();
       await tx.update(orders).set({ orderNo: businessNo(c.type === 'wholesale' ? 'W' : 'R', o.id) }).where(eq(orders.id, o.id));
       await tx.insert(orderItems).values(quoted.map((q) => ({
-        orderId: o.id, skuId: q.skuId, brandId: q.brandId, description: q.description, qty: q.qty,
+        orderId: o.id, skuId: q.skuId, brandId: q.brandId, demandId: q.demandId, description: q.description, qty: q.qty,
         listPrice: q.listPrice, priceFactor: q.priceFactor, unitPrice: q.unitPrice, procurement: q.procurement,
         estMargin: q.margin.marginRate, marginWarning: q.marginWarning,
       })));
@@ -191,8 +193,10 @@ export class OrdersService {
       await tx.update(buyerTasks).set({ status: 'cancelled' })
         .where(and(eq(buyerTasks.orderItemId, itemId), eq(buyerTasks.status, 'waiting_dispatch')));
       await tx.update(orderItems).set({ status: 'cancelled' }).where(eq(orderItems.id, itemId));
-      const status = await refreshOrderStatus(tx, item.orderId);
       const refundDue = item.unitPrice * item.qty;
+      // 应收商品金额同步减少（授信占用、对账单都以此为准）；已付超出部分即应退金额
+      await tx.update(orders).set({ goodsAmount: sql`${orders.goodsAmount} - ${refundDue}`, updatedAt: new Date() }).where(eq(orders.id, item.orderId));
+      const status = await refreshOrderStatus(tx, item.orderId);
       await audit(tx, 'order_item', itemId, 'cancelled', { reason, refundDue });
       return { orderStatus: status, refundDue };
     });

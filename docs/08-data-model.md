@@ -2,7 +2,7 @@
 
 表结构以代码为准：[`api/src/db/schema.ts`](../api/src/db/schema.ts)（Drizzle ORM），迁移 SQL 在 [`api/drizzle/`](../api/drizzle/)。
 
-**M1 已实现 25 张表**（含登录用的 `admin_users`、`login_codes`）；以下几张按计划放到后续：`demand_requests`（需求单）、`settlements`（买手结算 / 同行对账单）、`virtual_cards`（M2）、`rpa_jobs`（M3）。
+**M1 已实现 29 张表**（含登录用的 `admin_users`、`login_codes`，需求单 `demand_requests`，结算用的 `settlements`、`settlement_lines`、`settlement_payments`）；以下按计划放到后续：`virtual_cards`（M2）、`rpa_jobs`（M3）。
 
 ## 1. 约定
 
@@ -57,7 +57,7 @@ erDiagram
 | 自动下单 | rpa_jobs | 失败自动转人工（转成 B 类任务） |
 | 采购凭证 | purchase_records | 实付金额、消费税、登记号、小票图片、OCR 结果、人工核验 |
 | 仓储物流 | warehouses, inbounds, shipments, shipment_items | 入库条码、质检照片；发货记录出口人、出口许可书编号 |
-| 财务 | tax_ledger, settlements | 退税台账自动检查缺失单据；买手佣金、同行对账单 |
+| 财务 | tax_ledger, settlements, settlement_lines, settlement_payments | 退税台账自动检查缺失单据；买手佣金、同行对账单 |
 | 系统 | admin_users, audit_logs | 后台账号、审计日志 |
 
 ## 4. 退税单据链（数据上如何保证）

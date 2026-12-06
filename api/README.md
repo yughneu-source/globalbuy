@@ -20,7 +20,7 @@ npm run dev                     # http://localhost:3000
 
 ```bash
 npm test             # 单元测试：报价、利润、状态流转、退税单据检查、令牌与密码
-npm run test:e2e     # 端到端：完整业务流程 + 登录与权限，各自在临时数据库里运行（需要 TEST_DATABASE_URL，默认 postgres://globalbuy:globalbuy@localhost:5432/postgres）
+npm run test:e2e     # 端到端：完整业务流程 + 登录与权限 + 需求单与结算，各自在临时数据库里运行（需要 TEST_DATABASE_URL，默认 postgres://globalbuy:globalbuy@localhost:5432/postgres）
 ```
 
 ## 代码结构
@@ -38,6 +38,8 @@ src/
     dispatch/     付款后生成采购任务、抢单、指派、到店、小票、核验、买不到、超时改派
     fulfillment/  入库质检、发货（出口人强制为本公司）、补录出口单据
     tax/          退税台账、按期汇总、导出 CSV、标记已申报
+    demands/      需求单：发图找货、认领、报价、排队、转订单
+    settlements/  买手佣金结算单、同行对账单、收款冲账（allocation 冲账规则）
     auth/         员工登录、买手验证码登录、员工账号管理、短信发送接口
     workflow/     跨模块共用：刷新订单状态、重算退税台账、任务日志
 drizzle/          数据库迁移 SQL
@@ -59,7 +61,9 @@ drizzle/          数据库迁移 SQL
 | 客户 / 买手 | `GET/POST /admin/customers` · `GET/PATCH /admin/customers/:id` · `GET /admin/customers/:id/credit` · `POST /admin/customers/:id/addresses` · `GET/POST /admin/buyers` · `GET/PATCH /admin/buyers/:id` |
 | 订单 | `POST/GET /admin/orders` · `GET /admin/orders/:id` · `POST /admin/orders/:id/approve` · `/payments` · `/confirm-credit` · `/cancel` · `/delivered` · `/complete` · `PATCH /admin/orders/:id/shipping-fee` · `POST /admin/order-items/:id/cancel` |
 | 派单 | `GET /admin/tasks` · `POST /admin/tasks/:id/assign` · `POST /admin/tasks/process-timeouts` · `POST /admin/order-items/:id/redispatch` · `POST /admin/order-items/:id/purchase-records`（A 类 / 员工直接登记） · `GET /admin/purchase-records/pending` · `POST /admin/purchase-records/:id/verify` |
-| 买手端 | `GET /buyer/hall` · `GET /buyer/tasks` · `POST /buyer/tasks/:id/grab` · `/arrive` · `/receipt` · `/fail` |
+| 买手端 | `GET /buyer/hall` · `GET /buyer/tasks` · `POST /buyer/tasks/:id/grab` · `/arrive` · `/receipt` · `/fail` · `GET /buyer/earnings`（进行中 / 待结算 / 结算单） · `GET /buyer/settlements/:id` |
+| 需求单 | `POST/GET /admin/demands?status=&mine=1` · `GET /admin/demands/:id` · `POST /admin/demands/:id/claim` · `/quote` · `/wait` · `/convert`（转订单） · `/close` |
+| 结算 | `POST /admin/settlements/buyer-commissions/generate` · `POST /admin/settlements/wholesale-statements/generate` · `GET /admin/settlements?kind=&status=` · `GET/DELETE /admin/settlements/:id` · `GET /admin/settlements/:id/export`（CSV） · `POST /admin/settlements/:id/adjustments` · `DELETE /admin/settlements/:id/lines/:lineId` · `POST /admin/settlements/:id/confirm` · `/payments` |
 | 仓储物流 | `POST /admin/inbounds` · `GET /admin/inbounds/pending-shipment` · `POST /admin/shipments` · `GET/PATCH /admin/shipments/:id` |
 | 退税 | `GET /admin/tax-ledger?period=&status=` · `GET /admin/tax-ledger/summary` · `GET /admin/tax-ledger/export?period=`（CSV） · `POST /admin/tax-ledger/file` |
 
@@ -74,12 +78,12 @@ drizzle/          数据库迁移 SQL
 | 角色 | 主要权限 |
 |---|---|
 | 超级管理员 | 全部，含员工账号管理 |
-| 商品专员 | 品牌、款式规格、报价规则、汇率、采购渠道、报价试算 |
-| 客服 | 客户（不含授信额度）、建单、取消、邮费、签收、报价试算 |
-| 批发客户经理 | 客户与授信、建单、授信确认、取消、报价试算 |
-| 采购主管 | 买手、派单、改派、超时处理、员工代买登记、凭证核验、采购渠道 |
+| 商品专员 | 品牌、款式规格、报价规则、汇率、采购渠道、报价试算、需求单（不能转订单） |
+| 客服 | 客户（不含授信额度）、建单、需求单（含转订单）、取消、邮费、签收、报价试算 |
+| 批发客户经理 | 客户与授信、建单、需求单（含转订单）、授信确认、取消、报价试算、生成同行对账单 |
+| 采购主管 | 买手、派单、改派、超时处理、员工代买登记、凭证核验、采购渠道、生成买手佣金结算单 |
 | 仓库 | 入库质检、发货、补录运单 |
-| 财务 | 收款、利润预警审核、授信确认、凭证核验、退税台账与申报、授信额度 |
+| 财务 | 收款、利润预警审核、授信确认、凭证核验、退税台账与申报、授信额度、结算单确认与付款 / 收款 |
 
 品牌、款式等目录信息所有员工都能查看；没有标角色的接口任何已登录员工都可访问，其余默认拒绝。
 
@@ -92,3 +96,7 @@ drizzle/          数据库迁移 SQL
 - **凭证**：自动检查登记号格式（T + 13 位）、税额是否等于实付 × 10/110、是否超预算；登记号无效的凭证不能核验通过。
 - **退税台账**：四项单据（已核验凭证、入库、出口许可书、运单号）齐全后自动变为"可申报"，申报期 = 出口月份（日本时间）。
 - **出口人**：发货单的出口人固定为配置中的公司名称，不能手填。
+- **需求单**：客户发图 / 链接 → 员工认领 → 匹配到规格后自动报价（超过客户心理价会提示）→ 报价 24 小时内可一键转订单（订单明细记录来源需求单）；暂时买不到的进入排队，按登记先后排序。
+- **买手佣金**：按期间（日本时间）汇总已交货（入库）的任务，每位买手一张草稿；同一任务只会结算一次，作废草稿后可重新生成。可加扣款 / 奖励调整，财务确认后买手端才能看到，付款不能超过未付金额。
+- **同行对账单**：按期间汇总已发货的授信订单（货款 + 邮费 − 已收），每个同行一张；收款按订单先后、先货款后邮费自动冲账，同步减少授信占用；对账单收齐后，因折让产生的订单尾差自动记为"对账调整"结平。
+- **取消单件**：减少订单应收金额与授信占用；已开始采购的订单只能逐件取消。

@@ -14,6 +14,8 @@ import { FulfillmentModule } from './modules/fulfillment/fulfillment.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { PartiesModule } from './modules/parties/parties.module';
 import { TaxModule } from './modules/tax/tax.module';
+import { DemandsModule } from './modules/demands/demands.module';
+import { SettlementsModule } from './modules/settlements/settlements.module';
 
 @Module({})
 export class AppModule implements NestModule {
@@ -27,7 +29,7 @@ export class AppModule implements NestModule {
       imports: [
         { module: ConfigHolder, global: true, providers: [{ provide: APP_CONFIG, useValue: cfg }], exports: [APP_CONFIG] },
         DbModule, ScheduleModule.forRoot(),
-        AuthModule, CatalogModule, PartiesModule, DispatchModule, OrdersModule, FulfillmentModule, TaxModule,
+        AuthModule, CatalogModule, PartiesModule, DispatchModule, OrdersModule, FulfillmentModule, TaxModule, DemandsModule, SettlementsModule,
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_FILTER, useClass: ErrorFilter }, { provide: APP_GUARD, useClass: AuthGuard }],

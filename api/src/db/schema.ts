@@ -44,6 +44,9 @@ export const dispatchMode = pgEnum('dispatch_mode', ['grab', 'assign', 'directed
 export const shipRoute = pgEnum('ship_route', ['jp_direct', 'cbec', 'hk_transit']);
 export const taxStatus = pgEnum('tax_status', ['pending_docs', 'ready', 'filed', 'refunded', 'rejected']);
 export const buyerLevel = pgEnum('buyer_level', ['novice', 'regular', 'senior']);
+export const demandStatus = pgEnum('demand_status', ['open', 'quoted', 'waiting', 'ordered', 'closed']);
+export const settlementKind = pgEnum('settlement_kind', ['buyer_commission', 'wholesale_statement']);
+export const settlementStatus = pgEnum('settlement_status', ['draft', 'confirmed', 'partially_paid', 'paid']);
 export const adminRole = pgEnum('admin_role', [
   'super_admin', 'merchandiser', 'cs', 'wholesale_manager', 'purchase_lead', 'warehouse', 'finance',
 ]);
@@ -209,6 +212,35 @@ export const customerAddresses = pgTable('customer_addresses', {
   isDefault: boolean('is_default').notNull().default(false),
 });
 
+// ========== 需求单（发图找货 / 到货即买 / 配货排队） ==========
+export const demandRequests = pgTable('demand_requests', {
+  id: id(),
+  requestNo: text('request_no').notNull().unique(),
+  customerId: ref('customer_id').notNull().references(() => customers.id),
+  brandId: ref('brand_id').references(() => brands.id),
+  description: text('description').notNull(),
+  images: textArr('images'),
+  links: textArr('links'),
+  qty: integer('qty').notNull().default(1),
+  maxPrice: yen('max_price'),                         // 客户可接受的最高价（日元，可空）
+  status: demandStatus('status').notNull().default('open'),
+  assigneeId: ref('assignee_id').references(() => adminUsers.id),
+  // 报价结果
+  skuId: ref('sku_id').references(() => skus.id),
+  listPrice: yen('list_price'),
+  unitPrice: yen('unit_price'),
+  priceFactor: rate('price_factor'),
+  procurement: procurementType('procurement'),
+  estMargin: rate('est_margin'),
+  quoteNote: text('quote_note'),
+  quotedAt: ts('quoted_at'),
+  orderId: ref('order_id'),
+  closeReason: text('close_reason'),
+  createdBy: ref('created_by').references(() => adminUsers.id),
+  createdAt: createdAt(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+}, (t) => [index().on(t.status), index().on(t.customerId)]);
+
 // ========== 订单 ==========
 export const orders = pgTable('orders', {
   id: id(),
@@ -221,6 +253,7 @@ export const orders = pgTable('orders', {
   goodsAmount: yen('goods_amount').notNull().default(0),
   shippingFee: yen('shipping_fee').notNull().default(0),
   paidJpy: yen('paid_jpy').notNull().default(0),
+  shippingPaidJpy: yen('shipping_paid_jpy').notNull().default(0),
   payMode: text('pay_mode').notNull().default('full'),
   route: shipRoute('route'),
   addressId: ref('address_id').references(() => customerAddresses.id),
@@ -235,6 +268,7 @@ export const orderItems = pgTable('order_items', {
   orderId: ref('order_id').notNull().references(() => orders.id),
   skuId: ref('sku_id').references(() => skus.id),
   brandId: ref('brand_id').notNull().references(() => brands.id),
+  demandId: ref('demand_id').references(() => demandRequests.id),
   description: text('description').notNull(),
   qty: integer('qty').notNull().default(1),
   listPrice: yen('list_price').notNull(),
@@ -377,3 +411,47 @@ export const taxLedger = pgTable('tax_ledger', {
   filedAt: date('filed_at'),
   refundedAt: date('refunded_at'),
 }, (t) => [index().on(t.period, t.status)]);
+
+/** 结算单：买手佣金 / 同行对账单 */
+export const settlements = pgTable('settlements', {
+  id: id(),
+  settlementNo: text('settlement_no').notNull().unique(),
+  kind: settlementKind('kind').notNull(),
+  buyerId: ref('buyer_id').references(() => buyers.id),
+  customerId: ref('customer_id').references(() => customers.id),
+  periodFrom: date('period_from').notNull(),
+  periodTo: date('period_to').notNull(),
+  amount: yen('amount').notNull().default(0),          // 合计应付 / 应收
+  paidAmount: yen('paid_amount').notNull().default(0),
+  status: settlementStatus('status').notNull().default('draft'),
+  note: text('note'),
+  createdBy: ref('created_by').references(() => adminUsers.id),
+  confirmedBy: ref('confirmed_by').references(() => adminUsers.id),
+  confirmedAt: ts('confirmed_at'),
+  paidAt: ts('paid_at'),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.kind, t.status)]);
+
+/** 结算明细：一个任务 / 一个订单只能进入一张结算单（唯一约束防重复结算） */
+export const settlementLines = pgTable('settlement_lines', {
+  id: id(),
+  settlementId: ref('settlement_id').notNull().references(() => settlements.id, { onDelete: 'cascade' }),
+  lineType: text('line_type').notNull(),              // task / order / adjustment
+  taskId: ref('task_id').unique().references(() => buyerTasks.id),
+  orderId: ref('order_id').unique().references(() => orders.id),
+  description: text('description').notNull(),
+  amount: yen('amount').notNull(),                     // 调整项可为负
+  createdAt: createdAt(),
+}, (t) => [index().on(t.settlementId)]);
+
+export const settlementPayments = pgTable('settlement_payments', {
+  id: id(),
+  settlementId: ref('settlement_id').notNull().references(() => settlements.id),
+  amount: yen('amount').notNull(),
+  method: text('method').notNull(),
+  reference: text('reference'),
+  paidAt: ts('paid_at').notNull(),
+  allocation: jsonb('allocation'),                     // 同行对账：冲抵到哪些订单
+  createdBy: ref('created_by').references(() => adminUsers.id),
+  createdAt: createdAt(),
+});
