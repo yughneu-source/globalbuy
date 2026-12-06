@@ -4,6 +4,7 @@ import { DbOrTx } from '../../db/client';
 import { inbounds, orderItems, orders, purchaseRecords, shipmentItems, shipments, taskEvents, taxLedger } from '../../db/schema';
 import { deriveOrderStatus, OrderStatus, TaskStatus } from '../../domain/status';
 import { missingDocs, periodOf } from '../../domain/tax';
+import { contextUser } from '../../common/request-context';
 
 /** 根据明细重新推导订单状态 */
 export async function refreshOrderStatus(db: DbOrTx, orderId: number): Promise<OrderStatus> {
@@ -21,7 +22,8 @@ export async function setItemStatus(db: DbOrTx, itemId: number, status: typeof o
 }
 
 export async function logTask(db: DbOrTx, taskId: number, from: TaskStatus | null, to: TaskStatus, actor: { type: string; id?: number | null }, note?: string) {
-  await db.insert(taskEvents).values({ taskId, fromStatus: from, toStatus: to, actorType: actor.type, actorId: actor.id ?? null, note: note ?? null });
+  const actorId = actor.id ?? (actor.type === 'admin' ? contextUser()?.id : undefined) ?? null;
+  await db.insert(taskEvents).values({ taskId, fromStatus: from, toStatus: to, actorType: actor.type, actorId, note: note ?? null });
 }
 
 /**

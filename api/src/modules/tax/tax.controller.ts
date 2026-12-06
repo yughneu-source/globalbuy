@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Header, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { z } from 'zod';
+import { Roles } from '../../common/auth/decorators';
 import { ZodPipe } from '../../common/zod.pipe';
 import { TaxService } from './tax.service';
 
@@ -8,6 +9,7 @@ const period = z.string().regex(/^\d{4}-\d{2}$/, '格式应为 YYYY-MM');
 const status = z.enum(['pending_docs', 'ready', 'filed', 'refunded', 'rejected']);
 
 @Controller('admin/tax-ledger')
+@Roles('finance')
 export class TaxController {
   constructor(private readonly svc: TaxService) {}
 

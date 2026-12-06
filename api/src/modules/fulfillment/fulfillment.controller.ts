@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { Roles } from '../../common/auth/decorators';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { FulfillmentService } from './fulfillment.service';
 
@@ -18,6 +19,7 @@ const shipmentPatch = z.object({
 }).partial();
 
 @Controller('admin')
+@Roles('warehouse')
 export class FulfillmentController {
   constructor(private readonly svc: FulfillmentService) {}
 
@@ -25,7 +27,7 @@ export class FulfillmentController {
   @Get('inbounds/pending-shipment') pending(@Query('warehouse') w?: string) { return this.svc.pendingShipment(w); }
   @Post('shipments') ship(@Body(new ZodPipe(shipmentSchema)) b: z.infer<typeof shipmentSchema>) { return this.svc.ship(b); }
   @Get('shipments/:id') get(@Param('id', idParam) id: number) { return this.svc.getShipment(id); }
-  @Patch('shipments/:id') update(@Param('id', idParam) id: number, @Body(new ZodPipe(shipmentPatch)) b: z.infer<typeof shipmentPatch>) {
+  @Roles('warehouse', 'finance') @Patch('shipments/:id') update(@Param('id', idParam) id: number, @Body(new ZodPipe(shipmentPatch)) b: z.infer<typeof shipmentPatch>) {
     return this.svc.updateShipment(id, b);
   }
 }

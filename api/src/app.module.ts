@@ -1,5 +1,8 @@
-import { DynamicModule, Module } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
+import { DynamicModule, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { AuthGuard } from './common/auth/auth.guard';
+import { runWithContext } from './common/request-context';
+import { AuthModule } from './modules/auth/auth.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { APP_CONFIG, AppConfig } from './common/config';
 import { DbModule } from './common/db.module';
@@ -13,17 +16,21 @@ import { PartiesModule } from './modules/parties/parties.module';
 import { TaxModule } from './modules/tax/tax.module';
 
 @Module({})
-export class AppModule {
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply((_req: unknown, _res: unknown, next: () => void) => runWithContext(next)).forRoutes('{*path}');
+  }
+
   static forRoot(cfg: AppConfig): DynamicModule {
     return {
       module: AppModule,
       imports: [
         { module: ConfigHolder, global: true, providers: [{ provide: APP_CONFIG, useValue: cfg }], exports: [APP_CONFIG] },
         DbModule, ScheduleModule.forRoot(),
-        CatalogModule, PartiesModule, DispatchModule, OrdersModule, FulfillmentModule, TaxModule,
+        AuthModule, CatalogModule, PartiesModule, DispatchModule, OrdersModule, FulfillmentModule, TaxModule,
       ],
       controllers: [HealthController],
-      providers: [{ provide: APP_FILTER, useClass: ErrorFilter }],
+      providers: [{ provide: APP_FILTER, useClass: ErrorFilter }, { provide: APP_GUARD, useClass: AuthGuard }],
     };
   }
 }

@@ -8,6 +8,10 @@ export interface AppConfig {
   paymentFeeRateWholesale: number;
   buyerTimeoutPenalty: number;
   taskDeadlineHours: number;
+  jwtSecret: string;
+  adminTokenTtl: number;   // 秒
+  buyerTokenTtl: number;   // 秒
+  smsDevEcho: boolean;     // 开发用：验证码直接返回（生产必须关闭）
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -25,8 +29,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     paymentFeeRateWholesale: num(env.PAYMENT_FEE_RATE_WHOLESALE, 0),
     buyerTimeoutPenalty: num(env.BUYER_TIMEOUT_PENALTY, 5),
     taskDeadlineHours: num(env.TASK_DEADLINE_HOURS, 6),
+    jwtSecret: env.JWT_SECRET ?? '',
+    adminTokenTtl: num(env.ADMIN_TOKEN_TTL, 12 * 3600),
+    buyerTokenTtl: num(env.BUYER_TOKEN_TTL, 7 * 24 * 3600),
+    smsDevEcho: env.SMS_DEV_ECHO === '1',
   };
   if (!cfg.databaseUrl) throw new Error('DATABASE_URL 未设置');
   if (!cfg.companyName) throw new Error('COMPANY_NAME 未设置（出口人名称，必须是本公司）');
+  if (cfg.jwtSecret.length < 32) throw new Error('JWT_SECRET 至少 32 个字符（可用 openssl rand -base64 48 生成）');
+  if (cfg.smsDevEcho && env.NODE_ENV === 'production') throw new Error('生产环境不能开启 SMS_DEV_ECHO');
   return cfg;
 }

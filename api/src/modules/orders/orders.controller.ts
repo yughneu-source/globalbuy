@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { Roles } from '../../common/auth/decorators';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { OrdersService } from './orders.service';
 
@@ -28,25 +29,25 @@ const reason = new ZodPipe(z.object({ reason: z.string().min(1) }));
 export class OrdersController {
   constructor(private readonly svc: OrdersService) {}
 
-  @Post('orders') create(@Body(new ZodPipe(orderSchema)) o: z.infer<typeof orderSchema>) { return this.svc.create(o); }
-  @Get('orders') list(@Query('status') status?: string, @Query('customerId') customerId?: string) {
+  @Roles('cs', 'wholesale_manager') @Post('orders') create(@Body(new ZodPipe(orderSchema)) o: z.infer<typeof orderSchema>) { return this.svc.create(o); }
+  @Roles('cs', 'wholesale_manager', 'finance', 'purchase_lead', 'warehouse') @Get('orders') list(@Query('status') status?: string, @Query('customerId') customerId?: string) {
     return this.svc.list({ status: orderStatus.optional().parse(status || undefined), customerId: customerId ? Number(customerId) : undefined });
   }
-  @Get('orders/:id') get(@Param('id', idParam) id: number) { return this.svc.get(id); }
-  @Post('orders/:id/approve') approve(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ note: z.string().optional() }))) b: { note?: string }) {
+  @Roles('cs', 'wholesale_manager', 'finance', 'purchase_lead', 'warehouse') @Get('orders/:id') get(@Param('id', idParam) id: number) { return this.svc.get(id); }
+  @Roles('finance') @Post('orders/:id/approve') approve(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ note: z.string().optional() }))) b: { note?: string }) {
     return this.svc.approve(id, b.note);
   }
-  @Post('orders/:id/payments') pay(@Param('id', idParam) id: number, @Body(new ZodPipe(paymentSchema)) p: z.infer<typeof paymentSchema>) {
+  @Roles('finance') @Post('orders/:id/payments') pay(@Param('id', idParam) id: number, @Body(new ZodPipe(paymentSchema)) p: z.infer<typeof paymentSchema>) {
     return this.svc.addPayment(id, p);
   }
-  @Post('orders/:id/confirm-credit') credit(@Param('id', idParam) id: number) { return this.svc.confirmCredit(id); }
-  @Post('orders/:id/cancel') cancel(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) { return this.svc.cancel(id, b.reason); }
-  @Patch('orders/:id/shipping-fee') fee(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ shippingFee: yen }))) b: { shippingFee: number }) {
+  @Roles('finance', 'wholesale_manager') @Post('orders/:id/confirm-credit') credit(@Param('id', idParam) id: number) { return this.svc.confirmCredit(id); }
+  @Roles('cs', 'wholesale_manager') @Post('orders/:id/cancel') cancel(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) { return this.svc.cancel(id, b.reason); }
+  @Roles('cs', 'warehouse') @Patch('orders/:id/shipping-fee') fee(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ shippingFee: yen }))) b: { shippingFee: number }) {
     return this.svc.setShippingFee(id, b.shippingFee);
   }
-  @Post('orders/:id/delivered') delivered(@Param('id', idParam) id: number) { return this.svc.markDelivered(id); }
-  @Post('orders/:id/complete') complete(@Param('id', idParam) id: number) { return this.svc.complete(id); }
-  @Post('order-items/:id/cancel') cancelItem(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) {
+  @Roles('cs', 'warehouse') @Post('orders/:id/delivered') delivered(@Param('id', idParam) id: number) { return this.svc.markDelivered(id); }
+  @Roles('cs', 'warehouse') @Post('orders/:id/complete') complete(@Param('id', idParam) id: number) { return this.svc.complete(id); }
+  @Roles('cs', 'wholesale_manager', 'purchase_lead') @Post('order-items/:id/cancel') cancelItem(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) {
     return this.svc.cancelItem(id, b.reason);
   }
 }

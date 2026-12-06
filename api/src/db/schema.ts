@@ -44,6 +44,35 @@ export const dispatchMode = pgEnum('dispatch_mode', ['grab', 'assign', 'directed
 export const shipRoute = pgEnum('ship_route', ['jp_direct', 'cbec', 'hk_transit']);
 export const taxStatus = pgEnum('tax_status', ['pending_docs', 'ready', 'filed', 'refunded', 'rejected']);
 export const buyerLevel = pgEnum('buyer_level', ['novice', 'regular', 'senior']);
+export const adminRole = pgEnum('admin_role', [
+  'super_admin', 'merchandiser', 'cs', 'wholesale_manager', 'purchase_lead', 'warehouse', 'finance',
+]);
+
+// ========== 登录 ==========
+export const adminUsers = pgTable('admin_users', {
+  id: id(),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),          // 小写保存
+  passwordHash: text('password_hash').notNull(),
+  role: adminRole('role').notNull(),
+  active: boolean('active').notNull().default(true),
+  tokenVersion: integer('token_version').notNull().default(0), // +1 即让所有已签发令牌失效
+  failedLogins: integer('failed_logins').notNull().default(0),
+  lockedUntil: ts('locked_until'),
+  lastLoginAt: ts('last_login_at'),
+  createdAt: createdAt(),
+});
+
+/** 买手短信验证码（只存哈希） */
+export const loginCodes = pgTable('login_codes', {
+  id: id(),
+  phone: text('phone').notNull(),
+  codeHash: text('code_hash').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: ts('expires_at').notNull(),
+  consumedAt: ts('consumed_at'),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.phone, t.createdAt)]);
 
 // ========== 系统 ==========
 export const fxRates = pgTable('fx_rates', {
@@ -233,7 +262,7 @@ export const payments = pgTable('payments', {
 export const buyers = pgTable('buyers', {
   id: id(),
   name: text('name').notNull(),
-  phone: text('phone').notNull(),
+  phone: text('phone').notNull().unique(),           // 规范化后（只保留数字和开头的 +）
   lineId: text('line_id'),
   city: text('city').notNull(),
   areas: textArr('areas'),
@@ -244,6 +273,7 @@ export const buyers = pgTable('buyers', {
   deposit: yen('deposit').notNull().default(0),
   commissionRate: rate('commission_rate').notNull().default(0.02),
   status: text('status').notNull().default('active'),
+  tokenVersion: integer('token_version').notNull().default(0),
   createdAt: createdAt(),
 });
 

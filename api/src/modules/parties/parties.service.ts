@@ -4,7 +4,8 @@ import { DB } from '../../common/db.module';
 import { audit } from '../../common/audit';
 import { Db, DbOrTx } from '../../db/client';
 import { buyers, customerAddresses, customers, orders } from '../../db/schema';
-import { notFound } from '../../domain/errors';
+import { conflict, notFound } from '../../domain/errors';
+import { normalizePhone } from '../../common/auth/password';
 
 @Injectable()
 export class PartiesService {
@@ -67,11 +68,15 @@ export class PartiesService {
   }
 
   async createBuyer(b: typeof buyers.$inferInsert) {
-    const [row] = await this.db.insert(buyers).values(b).returning();
+    const phone = normalizePhone(b.phone);
+    const [dup] = await this.db.select().from(buyers).where(eq(buyers.phone, phone));
+    if (dup) throw conflict('phone_taken', '该手机号已登记为买手');
+    const [row] = await this.db.insert(buyers).values({ ...b, phone }).returning();
     return row;
   }
 
   async updateBuyer(id: number, patch: Partial<typeof buyers.$inferInsert>) {
+    if (patch.phone) patch = { ...patch, phone: normalizePhone(patch.phone) };
     const [row] = await this.db.update(buyers).set(patch).where(eq(buyers.id, id)).returning();
     if (!row) throw notFound('买手', id);
     await audit(this.db, 'buyer', id, 'updated', patch);

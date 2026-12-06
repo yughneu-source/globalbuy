@@ -1,0 +1,32 @@
+/**
+ * 创建第一个超级管理员（或其他员工）：
+ *   npm run admin:create -w api -- --email you@example.com --name 张三 --role super_admin
+ * 密码从环境变量 ADMIN_PASSWORD 读取，避免留在命令历史里。
+ */
+import 'dotenv/config';
+import { parseArgs } from 'node:util';
+import { eq } from 'drizzle-orm';
+import { hashSecret, passwordProblem } from '../common/auth/password';
+import { createDb } from './client';
+import { adminUsers } from './schema';
+
+async function main() {
+  const { values } = parseArgs({ options: { email: { type: 'string' }, name: { type: 'string' }, role: { type: 'string', default: 'super_admin' } } });
+  const password = process.env.ADMIN_PASSWORD ?? '';
+  if (!values.email || !values.name) throw new Error('需要 --email 和 --name');
+  const problem = passwordProblem(password);
+  if (problem) throw new Error(`ADMIN_PASSWORD 不符合要求：${problem}`);
+  const { db, pool } = createDb(process.env.DATABASE_URL ?? '');
+  try {
+    const email = values.email.trim().toLowerCase();
+    const [exists] = await db.select().from(adminUsers).where(eq(adminUsers.email, email));
+    if (exists) throw new Error(`${email} 已存在`);
+    const [a] = await db.insert(adminUsers).values({
+      name: values.name, email, role: values.role as typeof adminUsers.$inferInsert['role'], passwordHash: await hashSecret(password),
+    }).returning();
+    console.log(`已创建员工 #${a.id} ${a.email}（${a.role}）`);
+  } finally {
+    await pool.end();
+  }
+}
+main().catch((e) => { console.error(e.message ?? e); process.exitCode = 1; });

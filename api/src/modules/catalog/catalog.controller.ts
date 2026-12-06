@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { Roles } from '../../common/auth/decorators';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { CatalogService } from './catalog.service';
 import { QuoteService } from './quote.service';
@@ -52,38 +53,39 @@ export class CatalogController {
 
   @Get('brands') listBrands(@Query('q') q?: string) { return this.catalog.listBrands(q); }
   @Get('brands/:id') getBrand(@Param('id', idParam) id: number) { return this.catalog.getBrand(id); }
-  @Patch('brands/:id') updateBrand(@Param('id', idParam) id: number, @Body(new ZodPipe(brandPatch)) b: z.infer<typeof brandPatch>) {
+  @Roles('merchandiser') @Patch('brands/:id') updateBrand(@Param('id', idParam) id: number, @Body(new ZodPipe(brandPatch)) b: z.infer<typeof brandPatch>) {
     return this.catalog.updateBrand(id, b);
   }
   @Get('brands/:id/channels') brandChannels(@Param('id', idParam) id: number) { return this.catalog.brandDiscounts(id); }
 
-  @Post('products') createProduct(@Body(new ZodPipe(productSchema)) p: z.infer<typeof productSchema>) { return this.catalog.createProduct(p); }
+  @Roles('merchandiser') @Post('products') createProduct(@Body(new ZodPipe(productSchema)) p: z.infer<typeof productSchema>) { return this.catalog.createProduct(p); }
   @Get('products') listProducts(@Query('brandId') brandId?: string) { return this.catalog.listProducts(brandId ? Number(brandId) : undefined); }
   @Get('products/:id') getProduct(@Param('id', idParam) id: number) { return this.catalog.getProduct(id); }
-  @Post('products/:id/skus') addSku(@Param('id', idParam) id: number, @Body(new ZodPipe(skuSchema)) s: z.infer<typeof skuSchema>) {
+  @Roles('merchandiser') @Post('products/:id/skus') addSku(@Param('id', idParam) id: number, @Body(new ZodPipe(skuSchema)) s: z.infer<typeof skuSchema>) {
     return this.catalog.addSku(id, s);
   }
-  @Patch('skus/:id') updateSku(@Param('id', idParam) id: number, @Body(new ZodPipe(skuSchema.partial())) s: z.infer<typeof skuSchema>) {
+  @Roles('merchandiser') @Patch('skus/:id') updateSku(@Param('id', idParam) id: number, @Body(new ZodPipe(skuSchema.partial())) s: z.infer<typeof skuSchema>) {
     return this.catalog.updateSku(id, s);
   }
 
   @Get('price-rules') listRules(@Query('brandId') brandId?: string) { return this.catalog.listPriceRules(brandId ? Number(brandId) : undefined); }
-  @Post('price-rules') createRule(@Body(new ZodPipe(ruleSchema)) r: z.infer<typeof ruleSchema>) { return this.catalog.createPriceRule(r); }
-  @Patch('price-rules/:id') updateRule(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({
+  @Roles('merchandiser') @Post('price-rules') createRule(@Body(new ZodPipe(ruleSchema)) r: z.infer<typeof ruleSchema>) { return this.catalog.createPriceRule(r); }
+  @Roles('merchandiser') @Patch('price-rules/:id') updateRule(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({
     priceFactor: rate.positive(), scarcityPremium: yen, minMargin: z.number().min(-1).max(1).nullable(),
     validFrom: day.nullable(), validTo: day.nullable(), customerLevel: z.string().nullable(),
   }).partial())) r: Record<string, unknown>) { return this.catalog.updatePriceRule(id, r); }
-  @Delete('price-rules/:id') deleteRule(@Param('id', idParam) id: number) { return this.catalog.deletePriceRule(id); }
+  @Roles('merchandiser') @Delete('price-rules/:id') deleteRule(@Param('id', idParam) id: number) { return this.catalog.deletePriceRule(id); }
 
   @Get('channels') listChannels() { return this.catalog.listChannels(); }
-  @Post('channels') createChannel(@Body(new ZodPipe(channelSchema)) c: z.infer<typeof channelSchema>) { return this.catalog.createChannel(c); }
-  @Post('channels/:id/discounts') setDiscount(@Param('id', idParam) id: number, @Body(new ZodPipe(discountSchema)) d: z.infer<typeof discountSchema>) {
+  @Roles('merchandiser', 'purchase_lead') @Post('channels') createChannel(@Body(new ZodPipe(channelSchema)) c: z.infer<typeof channelSchema>) { return this.catalog.createChannel(c); }
+  @Roles('merchandiser', 'purchase_lead') @Post('channels/:id/discounts') setDiscount(@Param('id', idParam) id: number, @Body(new ZodPipe(discountSchema)) d: z.infer<typeof discountSchema>) {
     return this.catalog.setChannelDiscount(id, d);
   }
 
-  @Post('fx-rates') addFx(@Body(new ZodPipe(fxSchema)) r: z.infer<typeof fxSchema>) { return this.catalog.addFxRate(r); }
+  @Roles('merchandiser') @Post('fx-rates') addFx(@Body(new ZodPipe(fxSchema)) r: z.infer<typeof fxSchema>) { return this.catalog.addFxRate(r); }
   @Get('fx-rates/:currency') latestFx(@Param('currency') c: string) { return this.catalog.latestFx(c.toUpperCase()); }
 
   /** 报价试算：不建单，只返回报价和预估利润 */
+  @Roles('cs', 'wholesale_manager', 'merchandiser', 'finance')
   @Post('quote') quote(@Body(new ZodPipe(quoteSchema)) q: z.infer<typeof quoteSchema>) { return this.quotes.quote(q); }
 }

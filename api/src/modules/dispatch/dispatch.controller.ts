@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { BuyerGuard, BuyerId } from '../../common/buyer.guard';
+import { BuyerApi, BuyerId, Roles } from '../../common/auth/decorators';
 import { idParam, ZodPipe } from '../../common/zod.pipe';
 import { DispatchService } from './dispatch.service';
 
@@ -13,6 +13,7 @@ const receiptSchema = z.object({
 const taskStatus = z.enum(['waiting_dispatch', 'accepted', 'arrived', 'paid_unverified', 'verified', 'delivered', 'timeout', 'failed', 'cancelled']);
 
 @Controller('admin')
+@Roles('purchase_lead')
 export class DispatchAdminController {
   constructor(private readonly svc: DispatchService) {}
 
@@ -41,17 +42,17 @@ export class DispatchAdminController {
     return this.svc.recordDirectPurchase(id, r);
   }
 
-  @Get('purchase-records/pending') pending() { return this.svc.listPendingReceipts(); }
+  @Roles('purchase_lead', 'finance') @Get('purchase-records/pending') pending() { return this.svc.listPendingReceipts(); }
 
-  @Post('purchase-records/:id/verify') verify(@Param('id', idParam) id: number,
+  @Roles('purchase_lead', 'finance') @Post('purchase-records/:id/verify') verify(@Param('id', idParam) id: number,
     @Body(new ZodPipe(z.object({ approve: z.boolean(), note: z.string().optional() }))) b: { approve: boolean; note?: string }) {
     return this.svc.verifyReceipt(id, b.approve, b.note);
   }
 }
 
-/** 买手端接口（身份暂由 x-buyer-id 请求头提供，后续换成登录） */
+/** 买手端接口：需买手登录令牌 */
 @Controller('buyer')
-@UseGuards(BuyerGuard)
+@BuyerApi()
 export class BuyerController {
   constructor(private readonly svc: DispatchService) {}
 

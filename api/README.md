@@ -10,6 +10,7 @@ docker compose up -d postgres   # 或使用已有的 PostgreSQL
 npm install
 npm run db:migrate              # 建表
 npm run db:seed                 # 导入 data/brands.csv 的 92 个品牌 + 同行报价规则 + 仓库
+ADMIN_PASSWORD='至少10位含字母数字' npm run admin:create -w api -- --email you@example.com --name 张三   # 第一个超级管理员
 npm run dev                     # http://localhost:3000
 ```
 
@@ -18,8 +19,8 @@ npm run dev                     # http://localhost:3000
 ## 测试
 
 ```bash
-npm test             # 单元测试：报价、利润、状态流转、退税单据检查
-npm run test:e2e     # 端到端：在临时数据库里跑完整业务流程（需要 TEST_DATABASE_URL，默认 postgres://globalbuy:globalbuy@localhost:5432/postgres）
+npm test             # 单元测试：报价、利润、状态流转、退税单据检查、令牌与密码
+npm run test:e2e     # 端到端：完整业务流程 + 登录与权限，各自在临时数据库里运行（需要 TEST_DATABASE_URL，默认 postgres://globalbuy:globalbuy@localhost:5432/postgres）
 ```
 
 ## 代码结构
@@ -28,7 +29,8 @@ npm run test:e2e     # 端到端：在临时数据库里跑完整业务流程（
 src/
   domain/         纯业务规则（无数据库）：pricing 报价与利润 · status 状态流转 · tax 退税单据检查
   db/             schema.ts 表结构 · migrate · seed
-  common/         配置、数据库模块、参数校验、错误处理、审计日志、买手身份
+  common/         配置、数据库模块、参数校验、错误处理、审计日志、请求上下文
+    auth/         令牌签名（HS256）、密码哈希（scrypt）、全局权限守卫、角色
   modules/
     catalog/      品牌、款式规格、报价规则、采购渠道与折扣、汇率、报价试算
     parties/      客户（含授信）、买手档案
@@ -36,6 +38,7 @@ src/
     dispatch/     付款后生成采购任务、抢单、指派、到店、小票、核验、买不到、超时改派
     fulfillment/  入库质检、发货（出口人强制为本公司）、补录出口单据
     tax/          退税台账、按期汇总、导出 CSV、标记已申报
+    auth/         员工登录、买手验证码登录、员工账号管理、短信发送接口
     workflow/     跨模块共用：刷新订单状态、重算退税台账、任务日志
 drizzle/          数据库迁移 SQL
 ```
@@ -44,10 +47,12 @@ drizzle/          数据库迁移 SQL
 
 ## 接口一览
 
-所有接口前缀 `/api`。后台接口在 `/api/admin/*`；买手接口在 `/api/buyer/*`，暂用请求头 `x-buyer-id` 识别买手（登录功能待做）。
+所有接口前缀 `/api`。除登录和 `/health` 外都需要请求头 `Authorization: Bearer <令牌>`：后台接口 `/api/admin/*` 用员工令牌，买手接口 `/api/buyer/*` 用买手令牌。
 
 | 模块 | 接口 |
 |---|---|
+| 登录 | `POST /auth/admin/login` · `POST /auth/buyer/code` · `POST /auth/buyer/login` · `GET /auth/me` · `POST /auth/password` · `POST /auth/logout-all` · `GET /buyer/me` · `POST /buyer/logout-all` |
+| 员工管理 | `GET/POST /admin/users` · `PATCH /admin/users/:id`（改角色 / 停用 / 重置密码；仅超级管理员） |
 | 商品 | `GET /admin/brands?q=` · `GET/PATCH /admin/brands/:id` · `GET /admin/brands/:id/channels` · `POST/GET /admin/products` · `GET /admin/products/:id` · `POST /admin/products/:id/skus` · `PATCH /admin/skus/:id`（改官网价自动记历史） |
 | 报价 | `GET/POST /admin/price-rules` · `PATCH/DELETE /admin/price-rules/:id` · `POST /admin/fx-rates` · `GET /admin/fx-rates/:currency` · `POST /admin/quote`（报价试算） |
 | 采购渠道 | `GET/POST /admin/channels` · `POST /admin/channels/:id/discounts` |
@@ -57,6 +62,26 @@ drizzle/          数据库迁移 SQL
 | 买手端 | `GET /buyer/hall` · `GET /buyer/tasks` · `POST /buyer/tasks/:id/grab` · `/arrive` · `/receipt` · `/fail` |
 | 仓储物流 | `POST /admin/inbounds` · `GET /admin/inbounds/pending-shipment` · `POST /admin/shipments` · `GET/PATCH /admin/shipments/:id` |
 | 退税 | `GET /admin/tax-ledger?period=&status=` · `GET /admin/tax-ledger/summary` · `GET /admin/tax-ledger/export?period=`（CSV） · `POST /admin/tax-ledger/file` |
+
+## 登录与权限
+
+- **员工**：邮箱 + 密码（至少 10 位、含字母和数字）。连续输错 5 次锁定 15 分钟。令牌有效期 12 小时。
+- **买手**：手机号 + 6 位验证码（5 分钟有效、60 秒内不能重发、输错 5 次作废）。未登记的号码也显示"已发送"，防止被用来探测谁是买手。令牌有效期 7 天。
+- **立即失效**：改密码、改角色、停用员工、冻结买手、"退出全部设备"后，旧令牌马上不能用（每次请求都核对账号状态）。
+- **短信**：目前是 `LogSmsSender`（只写日志）。接入短信服务商时实现 `SmsSender` 接口替换即可（`src/modules/auth/sms.ts`）。
+- **审计**：审计日志和任务日志自动记录操作人。
+
+| 角色 | 主要权限 |
+|---|---|
+| 超级管理员 | 全部，含员工账号管理 |
+| 商品专员 | 品牌、款式规格、报价规则、汇率、采购渠道、报价试算 |
+| 客服 | 客户（不含授信额度）、建单、取消、邮费、签收、报价试算 |
+| 批发客户经理 | 客户与授信、建单、授信确认、取消、报价试算 |
+| 采购主管 | 买手、派单、改派、超时处理、员工代买登记、凭证核验、采购渠道 |
+| 仓库 | 入库质检、发货、补录运单 |
+| 财务 | 收款、利润预警审核、授信确认、凭证核验、退税台账与申报、授信额度 |
+
+品牌、款式等目录信息所有员工都能查看；没有标角色的接口任何已登录员工都可访问，其余默认拒绝。
 
 ## 关键业务规则（代码中已实现）
 

@@ -2,7 +2,7 @@
 
 表结构以代码为准：[`api/src/db/schema.ts`](../api/src/db/schema.ts)（Drizzle ORM），迁移 SQL 在 [`api/drizzle/`](../api/drizzle/)。
 
-**M1 已实现 23 张表**；以下几张按计划放到后续：`admin_users`（随员工登录一起做）、`demand_requests`（需求单）、`settlements`（买手结算 / 同行对账单）、`virtual_cards`（M2）、`rpa_jobs`（M3）。
+**M1 已实现 25 张表**（含登录用的 `admin_users`、`login_codes`）；以下几张按计划放到后续：`demand_requests`（需求单）、`settlements`（买手结算 / 同行对账单）、`virtual_cards`（M2）、`rpa_jobs`（M3）。
 
 ## 1. 约定
 

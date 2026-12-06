@@ -1,71 +1,20 @@
 /**
- * 端到端：在独立的临时数据库里跑完整业务流程
+ * 端到端：在独立的临时数据库里跑完整业务流程（使用真实登录令牌）
  *   同行授信下单 → 自动派单 → 抢单 / 指派 → 到店 → 小票 → 核验 → 入库 → 发货 → 退税台账可申报 → 导出 → 申报
  * 需要 TEST_DATABASE_URL 指向一个有建库权限的 PostgreSQL（默认 postgres://globalbuy:globalbuy@localhost:5432/postgres）
  */
-import 'reflect-metadata';
-import path from 'node:path';
-import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { Client } from 'pg';
-import request from 'supertest';
-import { AppModule } from '../src/app.module';
-import { AppConfig } from '../src/common/config';
-import { createDb } from '../src/db/client';
-import { runMigrations } from '../src/db/migrate';
-import { seed } from '../src/db/seed';
+import { buyerLogin, setup, TestCtx } from './helpers';
 
-const ADMIN_URL = process.env.TEST_DATABASE_URL ?? 'postgres://globalbuy:globalbuy@localhost:5432/postgres';
-const DB_NAME = `globalbuy_e2e_${Date.now()}`;
-const dbUrl = () => { const u = new URL(ADMIN_URL); u.pathname = `/${DB_NAME}`; return u.toString(); };
-
-let app: INestApplication;
-const http = () => request(app.getHttpServer());
+let t: TestCtx;
+const buyerTokens: Record<number, string> = {};
+const tokenOf = (buyerId?: number) => (buyerId ? buyerTokens[buyerId] : t.rootToken);
+const http = () => t.http();
 const api = (p: string) => `/api${p}`;
+const post = (p: string, body: unknown, expectStatus = 201, buyerId?: number) => t.call('post', p, tokenOf(buyerId), body, expectStatus);
+const get = (p: string, buyerId?: number) => t.call('get', p, tokenOf(buyerId));
 
-async function post(p: string, body: unknown, expectStatus = 201, buyerId?: number) {
-  const r = http().post(api(p)).send(body as object);
-  if (buyerId) r.set('x-buyer-id', String(buyerId));
-  const res = await r;
-  if (res.status !== expectStatus) throw new Error(`${p} → ${res.status} ${JSON.stringify(res.body)}`);
-  return res.body;
-}
-async function get(p: string, buyerId?: number) {
-  const r = http().get(api(p));
-  if (buyerId) r.set('x-buyer-id', String(buyerId));
-  const res = await r;
-  if (res.status !== 200) throw new Error(`${p} → ${res.status} ${JSON.stringify(res.body)}`);
-  return res.body;
-}
-
-beforeAll(async () => {
-  process.env.DISABLE_SCHEDULER = '1';
-  const admin = new Client({ connectionString: ADMIN_URL });
-  await admin.connect();
-  await admin.query(`create database ${DB_NAME}`);
-  await admin.end();
-  await runMigrations(dbUrl());
-  const { db, pool } = createDb(dbUrl());
-  await seed(db, path.join(__dirname, '../../data/brands.csv'));
-  await pool.end();
-
-  const cfg: AppConfig = {
-    databaseUrl: dbUrl(), port: 0, companyName: '株式会社テスト', costCapitalRate: 0.005, costQcRate: 0.005,
-    paymentFeeRateRetail: 0.015, paymentFeeRateWholesale: 0, buyerTimeoutPenalty: 5, taskDeadlineHours: 6,
-  };
-  const mod = await Test.createTestingModule({ imports: [AppModule.forRoot(cfg)] }).compile();
-  app = mod.createNestApplication();
-  app.setGlobalPrefix('api', { exclude: ['health'] });
-  await app.init();
-});
-
-afterAll(async () => {
-  await app?.close();
-  const admin = new Client({ connectionString: ADMIN_URL });
-  await admin.connect();
-  await admin.query(`drop database if exists ${DB_NAME} with (force)`);
-  await admin.end();
-});
+beforeAll(async () => { t = await setup(); });
+afterAll(async () => { await t?.close(); });
 
 const brandId = async (nameEn: string) => {
   const list = await get(`/admin/brands?q=${encodeURIComponent(nameEn)}`);
@@ -107,6 +56,9 @@ describe('GlobalBuy M1 业务流程', () => {
     ctx.novice = (await post('/admin/buyers', { name: '新手买手', phone: '090-0000-0001', city: '东京' })).id;
     ctx.regular = (await post('/admin/buyers', { name: '熟练买手', phone: '090-0000-0002', city: '东京', level: 'regular', perOrderLimit: 1_500_000 })).id;
     ctx.senior = (await post('/admin/buyers', { name: '资深买手', phone: '090-0000-0003', city: '东京', level: 'senior', perOrderLimit: 3_000_000 })).id;
+    buyerTokens[ctx.novice] = await buyerLogin(t, '090-0000-0001');
+    buyerTokens[ctx.regular] = await buyerLogin(t, '090 0000 0002'); // 手机号格式不同也能登录
+    buyerTokens[ctx.senior] = await buyerLogin(t, '09000000003');
   });
 
   it('报价试算：9 折 + 商场折扣 5% 小幅盈利；无折扣渠道的 9 折品牌触发利润预警', async () => {
@@ -121,9 +73,8 @@ describe('GlobalBuy M1 业务流程', () => {
     expect(prada.margin.profit).toBeLessThan(0);
 
     // 零售尚未设置上浮规则 → 需手工报价
-    const res = await http().post(api('/admin/quote')).send({ customerId: ctx.retail, skuId: ctx.loveSku });
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe('no_price_rule');
+    const res = await post('/admin/quote', { customerId: ctx.retail, skuId: ctx.loveSku }, 400);
+    expect(res.code).toBe('no_price_rule');
   });
 
   it('同行授信订单：下单 → 授信确认 → 自动生成 B 类任务', async () => {
@@ -228,8 +179,7 @@ describe('GlobalBuy M1 业务流程', () => {
     let pending = await get('/admin/tax-ledger?status=pending_docs');
     expect(pending.every((l: { missingDocs: string[] }) => l.missingDocs.join() === 'export,tracking')).toBe(true);
 
-    const res = await http().patch(api(`/admin/shipments/${s.id}`)).send({ trackingNo: '1234567890', exportDeclarationNo: 'EXP-2026-0001' });
-    expect(res.status).toBe(200);
+    await t.call('patch', `/admin/shipments/${s.id}`, t.rootToken, { trackingNo: '1234567890', exportDeclarationNo: 'EXP-2026-0001' });
     pending = await get('/admin/tax-ledger?status=pending_docs');
     expect(pending).toHaveLength(0);
 
@@ -240,7 +190,7 @@ describe('GlobalBuy M1 业务流程', () => {
     const summary = await get(`/admin/tax-ledger/summary?period=${period}`);
     expect(summary).toEqual([{ status: 'ready', count: 2, amount: 126_818 }]);
 
-    const csv = await http().get(api(`/admin/tax-ledger/export?period=${period}`));
+    const csv = await http().get(api(`/admin/tax-ledger/export?period=${period}`)).set('Authorization', `Bearer ${t.rootToken}`);
     expect(csv.status).toBe(200);
     expect(csv.headers['content-type']).toContain('text/csv');
     const lines = csv.text.trim().split('\n');
