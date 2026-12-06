@@ -127,7 +127,7 @@ describe('买手佣金结算 与 同行对账单', () => {
     const ibs = [...await buyAndReceive(c.order1), ...await buyAndReceive(c.order2)];
     await t.call('patch', `/admin/orders/${c.order2}/shipping-fee`, tok.warehouse, { shippingFee: 20_000 });
     await t.call('post', '/admin/shipments', tok.warehouse, {
-      inboundIds: ibs, route: 'hk_transit', warehouseCode: 'JP-TYO', carrier: 'DHL', trackingNo: 'DHL1', exportDeclarationNo: 'EXP1',
+      inboundIds: ibs, route: 'jp_direct', warehouseCode: 'JP-TYO', carrier: 'DHL', trackingNo: 'DHL1', exportDeclarationNo: 'EXP1',
     });
     for (const id of [c.order1, c.order2]) expect((await t.call('get', `/admin/orders/${id}`, tok.cs)).status).toBe('shipped');
   });

@@ -23,7 +23,7 @@ type AdminRow = typeof adminUsers.$inferSelect;
 /** 去重、排序；超级管理员已含全部权限，不和其他角色并存 */
 const normRoles = (roles: AdminRole[]): AdminRole[] => (roles.includes('super_admin') ? ['super_admin'] : [...new Set(roles)].sort());
 
-const publicAdmin = (a: AdminRow) => ({ id: a.id, name: a.name, email: a.email, roles: a.roles, active: a.active, lastLoginAt: a.lastLoginAt, createdAt: a.createdAt });
+const publicAdmin = (a: AdminRow) => ({ id: a.id, name: a.name, email: a.email, roles: a.roles, warehouseId: a.warehouseId, active: a.active, lastLoginAt: a.lastLoginAt, createdAt: a.createdAt });
 
 @Injectable()
 export class AuthService {
@@ -137,7 +137,7 @@ export class AuthService {
     return this.db.select().from(adminUsers).orderBy(adminUsers.id).then((rows) => rows.map(publicAdmin));
   }
 
-  async createAdmin(input: { name: string; email: string; roles: AdminRole[]; password: string }) {
+  async createAdmin(input: { name: string; email: string; roles: AdminRole[]; password: string; warehouseId?: number | null }) {
     const problem = passwordProblem(input.password);
     if (problem) throw new DomainError('weak_password', problem);
     const email = input.email.trim().toLowerCase();
@@ -145,13 +145,14 @@ export class AuthService {
     if (exists) throw conflict('email_taken', '该邮箱已有账号');
     const [a] = await this.db.insert(adminUsers).values({
       name: input.name, email, roles: normRoles(input.roles), passwordHash: await hashSecret(input.password),
+      warehouseId: input.warehouseId ?? null,
     }).returning();
     await audit(this.db, 'admin_user', a.id, 'created', { email, roles: a.roles });
     return publicAdmin(a);
   }
 
   /** 改角色 / 停用 / 重置密码：都会让该员工的现有登录失效 */
-  async updateAdmin(id: number, patch: { name?: string; roles?: AdminRole[]; active?: boolean; password?: string }, actorId: number) {
+  async updateAdmin(id: number, patch: { name?: string; roles?: AdminRole[]; active?: boolean; password?: string; warehouseId?: number | null }, actorId: number) {
     const a = await this.getAdmin(id);
     const roles = patch.roles ? normRoles(patch.roles) : undefined;
     const rolesChanged = !!roles && roles.join() !== [...a.roles].sort().join();
@@ -162,6 +163,7 @@ export class AuthService {
     if (patch.name) set.name = patch.name;
     if (roles) set.roles = roles;
     if (patch.active !== undefined) set.active = patch.active;
+    if (patch.warehouseId !== undefined) set.warehouseId = patch.warehouseId;
     if (patch.password) {
       const problem = passwordProblem(patch.password);
       if (problem) throw new DomainError('weak_password', problem);

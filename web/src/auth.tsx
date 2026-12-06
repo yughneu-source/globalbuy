@@ -2,7 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useState 
 import { api, setUnauthorizedHandler, tokenStore } from './api';
 
 export type Role = 'super_admin' | 'merchandiser' | 'cs' | 'wholesale_manager' | 'purchase_lead' | 'warehouse' | 'finance';
-export interface Me { id: number; name: string; email: string; roles: Role[] }
+export interface Me { id: number; name: string; email: string; roles: Role[]; warehouseId?: number | null }
 
 interface AuthState { me: Me | null; ready: boolean; login(email: string, password: string): Promise<void>; logout(): void; can(...roles: Role[]): boolean }
 const Ctx = createContext<AuthState>(null as unknown as AuthState);

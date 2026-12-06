@@ -67,7 +67,7 @@ export class AuthGuard implements CanActivate {
       if (roles?.length && !a.roles.includes('super_admin') && !a.roles.some((r) => roles.includes(r))) {
         throw new ForbiddenException({ code: 'forbidden', message: '当前角色无权执行此操作' });
       }
-      user = { type: 'admin', id: a.id, roles: a.roles, name: a.name };
+      user = { type: 'admin', id: a.id, roles: a.roles, name: a.name, warehouseId: a.warehouseId };
     }
     req.user = user;
     setContextUser(user);

@@ -100,13 +100,13 @@ async function seedDemo() {
   // 6) 授信申请：批发客户经理申请把额度调到 2500 万（超过 200 万，需超级管理员批）
   const mgr = (await call('POST', '/auth/admin/login', null, { email: 'wholesale_manager@example.com', password: 'Staffpass123' })).token;
   await call('POST', `/admin/customers/${shop.id}/credit-requests`, mgr, { requestedLimit: 25_000_000, reason: '年底备货' });
-  return { buyerId: b1.id };
+  return { buyerId: b1.id, o1: o1.id, root };
 }
 
 // ---------- 浏览器 ----------
 const PAGES = [
   ['/', '工作台'], ['/orders', '订单'], ['/orders/new', '新建订单'], ['/orders/1', '-2'], ['/demands', '需求单'], ['/demands/1', 'D-'],
-  ['/dispatch', '派单看板'], ['/receipts', '凭证核验'], ['/warehouse?tab=inbound', '仓库'], ['/warehouse?tab=ship', '仓库'],
+  ['/dispatch', '派单看板'], ['/receipts', '凭证核验'], ['/warehouse?tab=inbound', '仓库'], ['/warehouse?tab=transit', '仓库'], ['/warehouse?tab=ship', '仓库'],
   ['/warehouse?tab=shipments', '仓库'], ['/tax', '退税台账'], ['/settlements', '结算'], ['/brands', '商品'], ['/brands/1', ''],
   ['/price-rules', '报价规则'], ['/channels', '采购渠道'], ['/customers', '客户'], ['/customers/1', '上海某买手店'], ['/buyers', '买手'],
   ['/credit-requests', '授信审批'], ['/users', '员工账号'], ['/account', '修改密码'],
@@ -117,7 +117,7 @@ let failures = 0;
 const waitText = (sel, text) => page.locator(sel, { hasText: text }).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
 const check = (ok, msg) => { console.log(`${ok ? '✓' : '✗'} ${msg}`); if (!ok) failures++; };
 
-await seedDemo();
+const demo = await seedDemo();
 console.log('演示数据已创建');
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -204,6 +204,20 @@ await page.getByText('已保存，退税台账已更新').waitFor();
 await page.goto(`${BASE}/tax`);
 await page.waitForLoadState('networkidle');
 check((await page.locator('.stat').first().textContent()).match(/¥[1-9]/) !== null, '补录后退税台账出现可申报金额');
+
+// 香港仓（自营）：收货 → 从香港仓发给客户
+await page.goto(`${BASE}/warehouse?tab=transit`);
+await page.getByRole('button', { name: '确认收货' }).first().click();
+check(await waitText('body', '已收货'), '香港仓确认收货');
+await page.goto(`${BASE}/warehouse?tab=ship`);
+await page.getByLabel('仓库').selectOption('HK-01');
+check(await waitText('.card', '香港仓库存'), '待发货切到香港仓库存');
+await page.locator('label.check.strong input').first().check();
+await page.getByRole('button', { name: /登记发货（2 件）/ }).click();
+await page.getByRole('dialog').getByLabel('运单号').fill('SF1234567');
+await page.getByRole('dialog').getByRole('button', { name: '确认发货' }).click();
+await page.getByRole('dialog').waitFor({ state: 'hidden' });
+check((await call('GET', `/admin/orders/${demo.o1}`, demo.root)).status === 'shipped', '香港仓发出后订单变为已发货');
 
 // 结算：生成同行对账单 → 财务确认 → 部分收款
 await page.goto(`${BASE}/settlements`);

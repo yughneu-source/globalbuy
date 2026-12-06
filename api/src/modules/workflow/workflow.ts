@@ -1,5 +1,5 @@
 /** 跨模块共用的状态维护函数（均在调用方的事务内执行） */
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { DbOrTx } from '../../db/client';
 import { inbounds, orderItems, orders, purchaseRecords, shipmentItems, shipments, taskEvents, taxLedger } from '../../db/schema';
 import { deriveOrderStatus, OrderStatus, TaskStatus } from '../../domain/status';
@@ -37,7 +37,7 @@ export async function recomputeLedger(db: DbOrTx, purchaseRecordId: number) {
   const [ib] = await db.select().from(inbounds).where(eq(inbounds.purchaseRecordId, purchaseRecordId));
   const [sh] = ib
     ? await db.select({ s: shipments }).from(shipmentItems).innerJoin(shipments, eq(shipments.id, shipmentItems.shipmentId))
-      .where(eq(shipmentItems.inboundId, ib.id))
+      .where(and(eq(shipmentItems.inboundId, ib.id), eq(shipments.isExport, true)))
     : [];
   const missing = missingDocs({
     receiptVerified: rec.verified, hasInbound: !!ib,

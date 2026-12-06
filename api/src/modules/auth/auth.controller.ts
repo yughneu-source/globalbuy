@@ -50,11 +50,11 @@ export class BuyerAuthController {
 export class AdminUsersController {
   constructor(private readonly svc: AuthService) {}
   @Get() list() { return this.svc.listAdmins(); }
-  @Post() create(@Body(new ZodPipe(z.object({ name: z.string().min(1), email: z.string().email(), roles: z.array(role).min(1), password: z.string() }))) b: { name: string; email: string; roles: z.infer<typeof role>[]; password: string }) {
+  @Post() create(@Body(new ZodPipe(z.object({ name: z.string().min(1), email: z.string().email(), roles: z.array(role).min(1), password: z.string(), warehouseId: z.number().int().positive().nullable().optional() }))) b: { name: string; email: string; roles: z.infer<typeof role>[]; password: string; warehouseId?: number | null }) {
     return this.svc.createAdmin(b);
   }
   @Patch(':id') update(@Param('id', idParam) id: number, @CurrentUser() u: AuthUser,
-    @Body(new ZodPipe(z.object({ name: z.string().min(1), roles: z.array(role).min(1), active: z.boolean(), password: z.string() }).partial())) b: { name?: string; roles?: z.infer<typeof role>[]; active?: boolean; password?: string }) {
+    @Body(new ZodPipe(z.object({ name: z.string().min(1), roles: z.array(role).min(1), active: z.boolean(), password: z.string(), warehouseId: z.number().int().positive().nullable() }).partial())) b: { name?: string; roles?: z.infer<typeof role>[]; active?: boolean; password?: string; warehouseId?: number | null }) {
     return this.svc.updateAdmin(id, b, u.id);
   }
 }

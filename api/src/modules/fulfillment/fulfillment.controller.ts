@@ -13,6 +13,7 @@ const shipmentSchema = z.object({
   warehouseCode: z.string().min(1), carrier: z.string().min(1), trackingNo: z.string().optional(),
   exportDeclarationNo: z.string().optional(), exportDocFiles: z.array(z.string()).optional(),
   declaredValue: z.number().int().nonnegative().optional(), insured: z.boolean().optional(),
+  toWarehouseCode: z.string().min(1).optional(),
 });
 const shipmentPatch = z.object({
   trackingNo: z.string(), exportDeclarationNo: z.string(), exportDocFiles: z.array(z.string()), deliveredAt: z.coerce.date(),
@@ -30,6 +31,11 @@ export class FulfillmentController {
   @Get('purchase-records/pending-inbound') pendingInbound() { return this.svc.pendingInbound(); }
   @Roles('warehouse', 'finance') @Get('shipments') list(@Query('missingDocs') m?: string) { return this.svc.listShipments({ missingDocs: m === '1' }); }
   @Post('shipments') ship(@Body(new ZodPipe(shipmentSchema)) b: z.infer<typeof shipmentSchema>) { return this.svc.ship(b); }
+  /** 香港仓：在途中转单、确认收货 */
+  @Get('shipments/in-transit') inTransit(@Query('warehouse') w: string) { return this.svc.inTransit(w); }
+  @Post('shipments/:id/receive') receiveTransfer(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ note: z.string().optional() }))) b: { note?: string }) {
+    return this.svc.receiveTransfer(id, b.note);
+  }
   @Get('shipments/:id') get(@Param('id', idParam) id: number) { return this.svc.getShipment(id); }
   @Roles('warehouse', 'finance') @Patch('shipments/:id') update(@Param('id', idParam) id: number, @Body(new ZodPipe(shipmentPatch)) b: z.infer<typeof shipmentPatch>) {
     return this.svc.updateShipment(id, b);

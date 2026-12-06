@@ -65,6 +65,7 @@ export const adminUsers = pgTable('admin_users', {
   failedLogins: integer('failed_logins').notNull().default(0),
   lockedUntil: ts('locked_until'),
   lastLoginAt: ts('last_login_at'),
+  warehouseId: ref('warehouse_id'), // 仓库员工所属仓库（只能操作这个仓）；外键在迁移里加，避免和仓库表循环引用
   createdAt: createdAt(),
 });
 
@@ -439,6 +440,11 @@ export const shipments = pgTable('shipments', {
   shipmentNo: text('shipment_no').notNull().unique(),
   route: shipRoute('route').notNull(),
   fromWarehouseId: ref('from_warehouse_id').notNull().references(() => warehouses.id),
+  // 香港中转：日本仓 → 自营香港仓（出口，退税用这一段）；香港仓收货后再发给客户（不是日本出口）
+  isExport: boolean('is_export').notNull().default(true),
+  toWarehouseId: ref('to_warehouse_id').references(() => warehouses.id),
+  receivedAt: ts('received_at'),
+  receivedBy: ref('received_by').references(() => adminUsers.id),
   carrier: text('carrier').notNull(),
   trackingNo: text('tracking_no'),
   exporterName: text('exporter_name').notNull(),
@@ -452,8 +458,8 @@ export const shipments = pgTable('shipments', {
 
 export const shipmentItems = pgTable('shipment_items', {
   shipmentId: ref('shipment_id').notNull().references(() => shipments.id),
-  inboundId: ref('inbound_id').notNull().unique().references(() => inbounds.id),
-}, (t) => [primaryKey({ columns: [t.shipmentId, t.inboundId] })]);
+  inboundId: ref('inbound_id').notNull().references(() => inbounds.id), // 香港中转的商品会出现在两张发货单里
+}, (t) => [primaryKey({ columns: [t.shipmentId, t.inboundId] }), index('shipment_items_inbound_idx').on(t.inboundId)]);
 
 // ========== 财务 ==========
 export const taxLedger = pgTable('tax_ledger', {

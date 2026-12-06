@@ -19,22 +19,27 @@ interface PendingShip {
 interface Shipment {
   id: number; shipmentNo: string; route: string; carrier: string; trackingNo: string | null; exporterName: string; exportDeclarationNo: string | null;
   declaredValue: number | null; insured: boolean; shippedAt: string; deliveredAt: string | null; itemCount: number;
+  isExport: boolean; fromWarehouse: string; toWarehouse: string | null; receivedAt: string | null;
 }
-type TabKey = 'inbound' | 'ship' | 'shipments';
+interface Transit { id: number; shipmentNo: string; carrier: string; trackingNo: string | null; shippedAt: string; fromWarehouse: string; itemCount: number }
+type TabKey = 'inbound' | 'transit' | 'ship' | 'shipments';
 
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
 export function Warehouse() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as TabKey) ?? (can('warehouse') ? 'inbound' : 'shipments');
   const { data: warehouses } = useLoad(() => api.get<Warehouse[]>('/admin/warehouses'));
-  const items: [TabKey, string][] = can('warehouse') ? [['inbound', '待入库'], ['ship', '待发货'], ['shipments', '发货单']] : [['shipments', '发货单']];
+  const items: [TabKey, string][] = can('warehouse') ? [['inbound', '待入库'], ['transit', '香港仓收货'], ['ship', '待发货'], ['shipments', '发货单']] : [['shipments', '发货单']];
+  // 绑定了仓库的员工只看自己的仓
+  const mine = (warehouses ?? []).filter((w) => !me?.warehouseId || !me.roles.every((r) => r === 'warehouse') || w.id === me.warehouseId);
   return (
-    <Page title="仓库 / 物流" sub="凭证核验通过的商品入库质检 → 按订单合箱发货（出口人固定为本公司）→ 补录出口许可书和运单号后退税台账自动可申报">
+    <Page title="仓库 / 物流" sub="日本仓入库质检 → 日本出口（直发客户，或发往自营香港仓）→ 补录出口许可书和运单号后退税台账自动可申报；香港仓收货后再发给客户">
       <Tabs value={tab} onChange={(t) => setParams({ tab: t })} items={items} />
-      {tab === 'inbound' && <InboundTab warehouses={warehouses ?? []} />}
-      {tab === 'ship' && <ShipTab warehouses={warehouses ?? []} orderId={Number(params.get('order')) || undefined} />}
+      {tab === 'inbound' && <InboundTab warehouses={mine.filter((w) => w.country === 'JP')} />}
+      {tab === 'transit' && <TransitTab warehouses={mine.filter((w) => w.country !== 'JP')} />}
+      {tab === 'ship' && <ShipTab warehouses={mine} orderId={Number(params.get('order')) || undefined} />}
       {tab === 'shipments' && <ShipmentsTab highlight={Number(params.get('shipment')) || undefined} />}
     </Page>
   );
@@ -44,7 +49,8 @@ function InboundTab({ warehouses }: { warehouses: Warehouse[] }) {
   const { data, error, reload } = useLoad(() => api.get<PendingIn[]>('/admin/purchase-records/pending-inbound'));
   const [cur, setCur] = useState<PendingIn>();
   const { run, busy } = useAction();
-  const f = useForm({ warehouseCode: 'JP-TYO', qcStatus: 'passed', qcNote: '', photos: '' });
+  const f = useForm({ warehouseCode: warehouses[0]?.code ?? 'JP-TYO', qcStatus: 'passed', qcNote: '', photos: '' });
+  useEffect(() => { if (warehouses[0] && !warehouses.some((w) => w.code === f.v.warehouseCode)) f.setV((s) => ({ ...s, warehouseCode: warehouses[0].code })); }, [warehouses]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async () => {
     const r = await run(() => api.post<{ barcode: string }>('/admin/inbounds', {
       purchaseRecordId: cur!.purchaseRecordId, warehouseCode: f.v.warehouseCode, qcStatus: f.v.qcStatus, qcNote: str(f.v.qcNote), photos: lines(f.v.photos),
@@ -85,11 +91,19 @@ function InboundTab({ warehouses }: { warehouses: Warehouse[] }) {
 
 function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: number }) {
   const [wh, setWh] = useState('JP-TYO');
+  useEffect(() => { if (warehouses[0] && !warehouses.some((w) => w.code === wh)) setWh(warehouses[0].code); }, [warehouses]); // eslint-disable-line react-hooks/exhaustive-deps
+  const from = warehouses.find((w) => w.code === wh);
+  const fromJapan = !from || from.country === 'JP';
+  const { data: allWh } = useLoad(() => api.get<Warehouse[]>('/admin/warehouses'));
+  const hkWarehouses = (allWh ?? []).filter((w) => w.country === 'HK');
   const { data, error, reload } = useLoad(() => api.get<PendingShip[]>(`/admin/inbounds/pending-shipment?warehouse=${wh}`), [wh]);
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [open, setOpen] = useState(false);
   const { run, busy } = useAction();
-  const f = useForm({ route: 'jp_direct', carrier: 'EMS', trackingNo: '', exportDeclarationNo: '', declaredValue: '', insured: false as boolean });
+  const f = useForm({ route: 'jp_direct', toWarehouseCode: '', carrier: 'EMS', trackingNo: '', exportDeclarationNo: '', declaredValue: '', insured: false as boolean });
+  // 日本仓发往香港仓（中转）不需要尾款付清；直接发给客户的要
+  const transfer = fromJapan && f.v.route === 'hk_transit';
+  const blocked = (r: PendingShip) => r.balanceDue > 0 && !(fromJapan && r.route === 'hk_transit');
 
   // 从订单详情跳转过来时，默认勾选该订单的全部商品
   useEffect(() => {
@@ -108,21 +122,22 @@ function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: n
 
   const submit = async () => {
     const r = await run(() => api.post<{ shipmentNo: string }>('/admin/shipments', {
-      inboundIds: [...sel], route: f.v.route, warehouseCode: wh, carrier: f.v.carrier.trim(), trackingNo: str(f.v.trackingNo),
-      exportDeclarationNo: str(f.v.exportDeclarationNo), declaredValue: num(f.v.declaredValue), insured: f.v.insured,
+      inboundIds: [...sel], route: fromJapan ? f.v.route : 'hk_transit', warehouseCode: wh, carrier: f.v.carrier.trim(), trackingNo: str(f.v.trackingNo),
+      exportDeclarationNo: fromJapan ? str(f.v.exportDeclarationNo) : undefined, declaredValue: num(f.v.declaredValue), insured: f.v.insured,
+      toWarehouseCode: transfer ? str(f.v.toWarehouseCode) : undefined,
     }));
     if (r) { setOpen(false); f.reset(); setSel(new Set()); reload(); }
   };
 
   return (
-    <Card title="待发货（已入库、质检通过）" extra={<div className="row-gap">
+    <Card title={fromJapan ? '待发货（已入库、质检通过）' : `${from?.name ?? ''}库存（已收货、待发给客户）`} extra={<div className="row-gap">
       <Select aria-label="仓库" value={wh} onChange={(e) => setWh(e.target.value)} options={warehouses.map((w) => [w.code, w.name])} style={{ width: 'auto' }} />
       <Btn kind="primary" disabled={!sel.size} onClick={() => setOpen(true)}>登记发货（{sel.size} 件）</Btn>
     </div>}>
       <ErrorBox error={error} />
       {groups.length === 0 && data && <p className="muted">没有待发货的商品。</p>}
       {groups.map((g) => {
-        const ids = g.filter((r) => !(r.balanceDue > 0)).map((r) => r.inbound.id); // 尾款未清的不能选
+        const ids = g.filter((r) => !blocked(r)).map((r) => r.inbound.id); // 尾款未清的不能直接发给客户
         const all = ids.length > 0 && ids.every((i) => sel.has(i));
         return (
           <div key={g[0].orderId} style={{ borderTop: '1px solid var(--line2)', padding: '10px 0' }}>
@@ -133,9 +148,9 @@ function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: n
             <div style={{ paddingLeft: 24, marginTop: 6 }}>
               {g.map((r) => (
                 <label key={r.inbound.id} className="check" style={{ display: 'flex', padding: '3px 0' }}>
-                  <input type="checkbox" disabled={r.balanceDue > 0} checked={sel.has(r.inbound.id)} onChange={(e) => toggle([r.inbound.id], e.target.checked)} />
+                  <input type="checkbox" disabled={blocked(r)} checked={sel.has(r.inbound.id)} onChange={(e) => toggle([r.inbound.id], e.target.checked)} />
                   {r.description} <span className="muted">· {r.inbound.barcode} · 入库 {day(r.inbound.receivedAt)}</span>
-                  {r.balanceDue > 0 && <Tag tone="amber">尾款未清 {yen(r.balanceDue)}</Tag>}
+                  {r.balanceDue > 0 && <Tag tone="amber">尾款未清 {yen(r.balanceDue)}{!blocked(r) && '（可先发香港仓）'}</Tag>}
                 </label>
               ))}
             </div>
@@ -146,15 +161,49 @@ function ShipTab({ warehouses, orderId }: { warehouses: Warehouse[]; orderId?: n
         <Btn onClick={() => setOpen(false)}>取消</Btn><Btn kind="primary" disabled={busy || !f.v.carrier} onClick={submit}>确认发货</Btn>
       </>}>
         <FormGrid>
-          <Field label="发货方式"><Select {...f.bind('route')} options={Object.entries(ROUTE)} /></Field>
+          {fromJapan
+            ? <Field label="发货方式"><Select {...f.bind('route')} options={Object.entries(ROUTE)} /></Field>
+            : <Field label="发货方式"><Input disabled value={`${from?.name ?? '香港仓'} → 客户`} /></Field>}
+          {transfer && <Field label="发往" hint="自营香港仓，收货后再发给客户">
+            <Select {...f.bind('toWarehouseCode')} options={hkWarehouses.map((w): [string, string] => [w.code, w.name])} placeholder="默认香港仓" />
+          </Field>}
           <Field label="承运商"><Input {...f.bind('carrier')} list="carriers" /><datalist id="carriers"><option value="EMS" /><option value="DHL" /><option value="FedEx" /><option value="ヤマト運輸" /><option value="佐川急便" /></datalist></Field>
           <Field label="运单号"><Input {...f.bind('trackingNo')} /></Field>
-          <Field label="出口许可书编号"><Input {...f.bind('exportDeclarationNo')} /></Field>
+          {fromJapan && <Field label="出口许可书编号"><Input {...f.bind('exportDeclarationNo')} /></Field>}
           <Field label="申报价值（日元）"><Input type="number" min={0} {...f.bind('declaredValue')} /></Field>
           <Field label="保险"><label className="check"><input type="checkbox" {...f.check('insured')} />投保</label></Field>
         </FormGrid>
-        <Note>出口人固定为本公司（退税要求）。运单号、出口许可书可以发货后再补录，补齐后退税台账自动变为"可申报"。</Note>
+        {fromJapan
+          ? <Note>出口人固定为本公司（退税要求）。运单号、出口许可书可以发货后再补录，补齐后退税台账自动变为"可申报"。{transfer && ' 发往香港仓后商品仍算"已入库"，香港仓收货后再发给客户。'}</Note>
+          : <Note>香港仓发出不是日本出口，不影响退税台账。定金单需尾款付清。</Note>}
       </Modal>
+    </Card>
+  );
+}
+
+/** 香港仓收货：核对日本发来的中转单 */
+function TransitTab({ warehouses }: { warehouses: Warehouse[] }) {
+  const [wh, setWh] = useState('');
+  const code = wh || warehouses[0]?.code;
+  const { data, error, reload } = useLoad(() => (code ? api.get<Transit[]>(`/admin/shipments/in-transit?warehouse=${code}`) : Promise.resolve([])), [code]);
+  const { run, busy } = useAction();
+  const receive = async (t: Transit) => {
+    if (await run(() => api.post(`/admin/shipments/${t.id}/receive`, {}), `${t.shipmentNo} 已收货，可在"待发货"选择${warehouses.find((w) => w.code === code)?.name ?? ''}发给客户`)) reload();
+  };
+  if (!warehouses.length) return <Card><p className="muted">你没有香港仓的权限。</p></Card>;
+  return (
+    <Card title="在途中转单（日本 → 香港仓）" extra={warehouses.length > 1 && <Select aria-label="仓库" value={code} onChange={(e) => setWh(e.target.value)} options={warehouses.map((w) => [w.code, w.name])} style={{ width: 'auto' }} />}>
+      <ErrorBox error={error} />
+      <Table<Transit> rows={data} rowKey={(t) => t.id} empty="没有在途的中转单" cols={[
+        { title: '中转单', render: (t) => <b>{t.shipmentNo}</b> },
+        { title: '发出仓', render: (t) => t.fromWarehouse },
+        { title: '发出时间', render: (t) => dt(t.shippedAt) },
+        { title: '承运商', render: (t) => t.carrier },
+        { title: '运单号', render: (t) => t.trackingNo ?? '—' },
+        { title: '件数', align: 'right', render: (t) => t.itemCount },
+        { title: '操作', render: (t) => <Btn className="btn-sm" kind="primary" disabled={busy} onClick={() => receive(t)}>确认收货</Btn> },
+      ]} />
+      <p className="muted" style={{ margin: '8px 0 0' }}>核对箱数和条码无误后确认收货；收货后商品进入香港仓库存，在"待发货"里选择香港仓发给客户。</p>
     </Card>
   );
 }
@@ -180,15 +229,16 @@ function ShipmentsTab({ highlight }: { highlight?: number }) {
       <Table<Shipment>
         rows={data}
         rowKey={(s) => s.id}
-        rowClass={(s) => (!s.exportDeclarationNo || !s.trackingNo ? 'warn' : undefined)}
+        rowClass={(s) => ((s.isExport && !s.exportDeclarationNo) || !s.trackingNo ? 'warn' : undefined)}
         cols={[
           { title: '发货单', render: (s) => <b>{s.shipmentNo}</b> },
+          { title: '路线', render: (s) => <>{s.fromWarehouse} → {s.toWarehouse ?? '客户'} {s.toWarehouse && (s.receivedAt ? <Tag tone="green">已收货</Tag> : <Tag tone="amber">在途</Tag>)}</> },
           { title: '发货时间', render: (s) => dt(s.shippedAt) },
           { title: '方式', render: (s) => ROUTE[s.route] },
           { title: '件数', align: 'right', render: (s) => s.itemCount },
           { title: '承运商', render: (s) => s.carrier },
           { title: '运单号', render: (s) => s.trackingNo ?? <span className="bad">未登记</span> },
-          { title: '出口许可书', render: (s) => s.exportDeclarationNo ?? <span className="bad">未登记</span> },
+          { title: '出口许可书', render: (s) => (s.isExport ? s.exportDeclarationNo ?? <span className="bad">未登记</span> : <span className="muted">非日本出口</span>) },
           { title: '出口人', render: (s) => s.exporterName },
           { title: '签收', render: (s) => day(s.deliveredAt) },
           { title: '操作', render: (s) => can('warehouse', 'finance') && <Btn className="btn-sm" onClick={() => openEdit(s)}>补录</Btn> },

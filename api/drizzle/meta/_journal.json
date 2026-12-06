@@ -71,6 +71,13 @@
       "when": 1796561477303,
       "tag": "0009_order_deposit",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796561699563,
+      "tag": "0010_hk_warehouse",
+      "breakpoints": true
     }
   ]
 }

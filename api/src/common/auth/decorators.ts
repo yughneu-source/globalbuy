@@ -23,6 +23,7 @@ export type PortalRole = 'owner' | 'orderer' | 'finance';
 /** 商城请求时 id 是客户 id，portalUser 是登录的商城账号 */
 export interface AuthUser {
   type: 'admin' | 'buyer' | 'customer'; id: number; roles?: AdminRole[]; name: string;
+  warehouseId?: number | null; // 员工所属仓库（仓库员工只能操作自己的仓）
   portalUser?: { id: number; name: string; role: PortalRole };
 }
 

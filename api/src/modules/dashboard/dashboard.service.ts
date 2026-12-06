@@ -122,7 +122,7 @@ export class DashboardService {
       id: shipments.id, no: shipments.shipmentNo, shippedAt: shipments.shippedAt,
       missingExport: sql<boolean>`${shipments.exportDeclarationNo} is null`, missingTracking: sql<boolean>`${shipments.trackingNo} is null`,
       itemCount: sql<number>`(select count(*)::int from shipment_items si where si.shipment_id = ${shipments.id})`,
-    }).from(shipments).where(or(isNull(shipments.exportDeclarationNo), isNull(shipments.trackingNo))).orderBy(asc(shipments.shippedAt)).limit(10);
+    }).from(shipments).where(and(eq(shipments.isExport, true), or(isNull(shipments.exportDeclarationNo), isNull(shipments.trackingNo)))).orderBy(asc(shipments.shippedAt)).limit(10);
 
     const profit = canSeeProfit();
     return [

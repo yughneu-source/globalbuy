@@ -188,10 +188,13 @@ describe('GlobalBuy M1 业务流程', () => {
 
     const s = await post('/admin/shipments', { inboundIds: [ib1.id, ib2.id], route: 'hk_transit', warehouseCode: 'JP-TYO', carrier: 'DHL', insured: true });
     expect(s.exporterName).toBe('株式会社テスト');
+    expect(s).toMatchObject({ isExport: true, shipmentNo: expect.stringMatching(/^T-/) }); // 发往自营香港仓的中转单
     await post('/admin/shipments', { inboundIds: [ib1.id], route: 'hk_transit', warehouseCode: 'JP-TYO', carrier: 'DHL' }, 409);
+    ctx.ib1 = ib1.id; ctx.ib2 = ib2.id; ctx.transfer = s.id;
 
     o = await get(`/admin/orders/${ctx.order}`);
-    expect(o.status).toBe('shipped');
+    expect(o.status).toBe('inbound'); // 还在自己的香港仓，没发给客户
+    expect(await get('/admin/inbounds/pending-shipment?warehouse=JP-TYO')).toEqual([]);
     let pending = await get('/admin/tax-ledger?status=pending_docs');
     expect(pending.every((l: { missingDocs: string[] }) => l.missingDocs.join() === 'export,tracking')).toBe(true);
 
@@ -215,6 +218,36 @@ describe('GlobalBuy M1 业务流程', () => {
 
     const filed = await post('/admin/tax-ledger/file', { period, filedAt: '2027-01-31' });
     expect(filed).toEqual({ count: 2, totalTax: 126_818 });
+
+    // 香港仓：收货前不能发；收货后发给客户（不是日本出口，不动退税台账）
+    const transit = await get('/admin/shipments/in-transit?warehouse=HK-01');
+    expect(transit.map((x: { id: number }) => x.id)).toEqual([ctx.transfer]);
+    expect(await get('/admin/inbounds/pending-shipment?warehouse=HK-01')).toEqual([]);
+    await post('/admin/shipments', { inboundIds: [ctx.ib1], route: 'hk_transit', warehouseCode: 'HK-01', carrier: 'SF' }, 409);
+
+    // 绑定东京仓的仓库员工不能操作香港仓
+    const tyo = (await get('/admin/warehouses')).find((w: { code: string }) => w.code === 'JP-TYO');
+    await post('/admin/users', { name: '东京仓员工', email: 'tyo@example.com', roles: ['warehouse'], password: 'TyoStaff2026!', warehouseId: tyo.id });
+    const tyoToken = (await t.call('post', '/auth/admin/login', null, { email: 'tyo@example.com', password: 'TyoStaff2026!' })).token;
+    const denied = await t.call('post', `/admin/shipments/${ctx.transfer}/receive`, tyoToken, {}, 403);
+    expect(denied.code).toBe('wrong_warehouse_staff');
+    await t.call('get', '/admin/shipments/in-transit?warehouse=HK-01', tyoToken, undefined, 403);
+
+    const rcv = await post(`/admin/shipments/${ctx.transfer}/receive`, { note: '箱子完好' });
+    expect(rcv.receivedAt).toBeTruthy();
+    await post(`/admin/shipments/${ctx.transfer}/receive`, {}, 409);
+    expect(await get('/admin/shipments/in-transit?warehouse=HK-01')).toEqual([]);
+    const hkStock = await get('/admin/inbounds/pending-shipment?warehouse=HK-01');
+    expect(hkStock.map((x: { inbound: { id: number } }) => x.inbound.id).sort()).toEqual([ctx.ib1, ctx.ib2].sort());
+
+    const out = await post('/admin/shipments', { inboundIds: [ctx.ib1, ctx.ib2], route: 'hk_transit', warehouseCode: 'HK-01', carrier: 'SF', trackingNo: 'SF100' });
+    expect(out).toMatchObject({ isExport: false, exportDeclarationNo: null, shipmentNo: expect.stringMatching(/^S-/) });
+    await post('/admin/shipments', { inboundIds: [ctx.ib1], route: 'hk_transit', warehouseCode: 'HK-01', carrier: 'SF' }, 409);
+    expect((await get(`/admin/orders/${ctx.order}`)).status).toBe('shipped');
+    expect(await get('/admin/inbounds/pending-shipment?warehouse=HK-01')).toEqual([]);
+    const filedNow = await get('/admin/tax-ledger?status=filed');
+    expect(filedNow).toHaveLength(2);
+    expect(filedNow.every((l: { exportDeclarationNo: string }) => l.exportDeclarationNo === 'EXP-2026-0001')).toBe(true); // 台账仍挂在日本出口的那张单上
 
     await post(`/admin/orders/${ctx.order}/delivered`, {});
     const done = await post(`/admin/orders/${ctx.order}/complete`, {});
