@@ -36,8 +36,8 @@
 
 | 层 | 选型 | 理由 |
 |---|---|---|
-| 后端 | Node.js + NestJS + TypeScript | 模块化清晰，前后端同语言 |
-| ORM | Prisma | 类型安全，迁移方便 |
+| 后端 | Node.js 22 + NestJS 11 + TypeScript | 模块化清晰，前后端同语言（NestJS 12 改为 ES 模块，测试工具配套尚不稳，暂用 11） |
+| ORM | Drizzle ORM | 纯 TypeScript、类型安全，无需下载额外引擎 |
 | 数据库 | PostgreSQL 16 | 事务、JSON 字段、报表能力 |
 | 队列 / 缓存 | Redis + BullMQ | 派单超时、抓取、RPA、通知 |
 | 管理后台 / 批发门户 / 海外站 | React + Next.js + Ant Design | 后台组件齐全 |

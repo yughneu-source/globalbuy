@@ -1,0 +1,224 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { audit } from '../../common/audit';
+import { DB } from '../../common/db.module';
+import { businessNo, tempNo } from '../../common/util';
+import { Db, DbOrTx } from '../../db/client';
+import { buyerTasks, customerAddresses, customers, orderItems, orders, payments, purchaseRecords } from '../../db/schema';
+import { conflict, DomainError, notFound } from '../../domain/errors';
+import { consumptionTaxOf } from '../../domain/pricing';
+import { OrderStatus } from '../../domain/status';
+import { CatalogService } from '../catalog/catalog.service';
+import { QuoteInput, QuoteService } from '../catalog/quote.service';
+import { DispatchService } from '../dispatch/dispatch.service';
+import { PartiesService } from '../parties/parties.service';
+import { refreshOrderStatus } from '../workflow/workflow';
+
+export interface CreateOrderInput {
+  customerId: number;
+  channel: string;
+  currency?: string;
+  payMode?: 'full' | 'credit';
+  route?: 'jp_direct' | 'cbec' | 'hk_transit';
+  addressId?: number;
+  remark?: string;
+  items: (Omit<QuoteInput, 'customerId'> & { qty: number; description?: string })[];
+}
+
+export interface PaymentInput {
+  method: string;
+  currency: string;
+  amount: number;
+  amountJpy: number;
+  purpose?: 'goods' | 'shipping';
+  externalId?: string;
+}
+
+@Injectable()
+export class OrdersService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly quotes: QuoteService,
+    private readonly catalog: CatalogService,
+    private readonly parties: PartiesService,
+    private readonly dispatch: DispatchService,
+  ) {}
+
+  async create(input: CreateOrderInput) {
+    if (!input.items.length) throw new DomainError('empty_order', '订单至少需要一件商品');
+    return this.db.transaction(async (tx) => {
+      const [c] = await tx.select().from(customers).where(eq(customers.id, input.customerId));
+      if (!c) throw notFound('客户', input.customerId);
+      const payMode = input.payMode ?? 'full';
+      if (payMode === 'credit' && c.type !== 'wholesale') throw new DomainError('credit_not_allowed', '只有同行客户可以使用授信');
+      if (input.addressId) {
+        const [a] = await tx.select().from(customerAddresses).where(eq(customerAddresses.id, input.addressId));
+        if (!a || a.customerId !== c.id) throw new DomainError('invalid_address', '收货地址不属于该客户');
+      }
+      const quoted = [];
+      for (const it of input.items) {
+        const q = await this.quotes.quote({ ...it, customerId: c.id }, tx);
+        quoted.push({ ...q, qty: it.qty, description: it.description ?? q.description });
+      }
+      const goodsAmount = quoted.reduce((s, q) => s + q.unitPrice * q.qty, 0);
+      const currency = (input.currency ?? c.currency).toUpperCase();
+      const fx = await this.catalog.latestFx(currency, tx);
+      const fxRate = fx ? Math.round(fx.jpyPerUnit * (1 - fx.markup) * 1e6) / 1e6 : null; // 客户汇率 = 牌价 × (1 − 加点)
+      const needsReview = quoted.some((q) => q.marginWarning);
+
+      const [o] = await tx.insert(orders).values({
+        orderNo: tempNo(), customerId: c.id, channel: input.channel, currency, fxRate, goodsAmount, payMode,
+        route: input.route ?? null, addressId: input.addressId ?? null, remark: input.remark ?? null,
+        needsReview, status: needsReview ? 'quoting' : 'pending_payment',
+      }).returning();
+      await tx.update(orders).set({ orderNo: businessNo(c.type === 'wholesale' ? 'W' : 'R', o.id) }).where(eq(orders.id, o.id));
+      await tx.insert(orderItems).values(quoted.map((q) => ({
+        orderId: o.id, skuId: q.skuId, brandId: q.brandId, description: q.description, qty: q.qty,
+        listPrice: q.listPrice, priceFactor: q.priceFactor, unitPrice: q.unitPrice, procurement: q.procurement,
+        estMargin: q.margin.marginRate, marginWarning: q.marginWarning,
+      })));
+      return this.get(o.id, tx);
+    });
+  }
+
+  list(f: { status?: OrderStatus; customerId?: number }) {
+    return this.db.select().from(orders).where(and(
+      f.status ? eq(orders.status, f.status) : undefined,
+      f.customerId ? eq(orders.customerId, f.customerId) : undefined,
+    )).orderBy(desc(orders.id)).limit(500);
+  }
+
+  async get(id: number, db: DbOrTx = this.db) {
+    const [o] = await db.select().from(orders).where(eq(orders.id, id));
+    if (!o) throw notFound('订单', id);
+    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, id));
+    const itemIds = items.map((i) => i.id);
+    const pays = await db.select().from(payments).where(eq(payments.orderId, id));
+    const tasks = itemIds.length ? await db.select().from(buyerTasks).where(inArray(buyerTasks.orderItemId, itemIds)) : [];
+    const records = itemIds.length ? await db.select().from(purchaseRecords).where(inArray(purchaseRecords.orderItemId, itemIds)) : [];
+    return { ...o, quoteAmount: this.toQuote(o.goodsAmount, o.fxRate), items, payments: pays, tasks, purchaseRecords: records, profit: this.profit(items, records) };
+  }
+
+  private toQuote(jpy: number, fxRate: number | null) {
+    return fxRate ? Math.round((jpy / fxRate) * 100) / 100 : jpy;
+  }
+
+  /** 预估利润（下单时）与实际利润（按已核验凭证：实付 − 退税） */
+  private profit(items: (typeof orderItems.$inferSelect)[], records: (typeof purchaseRecords.$inferSelect)[]) {
+    const live = items.filter((i) => i.status !== 'cancelled');
+    const revenue = live.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+    const estimated = Math.round(live.reduce((s, i) => s + (i.estMargin ?? 0) * i.unitPrice * i.qty, 0));
+    const verified = records.filter((r) => r.verified);
+    const boughtIds = new Set(verified.map((r) => r.orderItemId));
+    const boughtRevenue = live.filter((i) => boughtIds.has(i.id)).reduce((s, i) => s + i.unitPrice * i.qty, 0);
+    const paid = verified.reduce((s, r) => s + r.paidAmount, 0);
+    const refund = verified.reduce((s, r) => s + consumptionTaxOf(r.paidAmount), 0);
+    return {
+      revenue, estimatedProfit: estimated,
+      purchased: { revenue: boughtRevenue, purchasePaid: paid, taxRefund: refund, grossProfit: boughtRevenue - (paid - refund) },
+    };
+  }
+
+  /** 利润低于下限的订单，需审核后才能收款 */
+  async approve(id: number, note?: string) {
+    return this.db.transaction(async (tx) => {
+      const o = await this.lock(tx, id);
+      if (o.status !== 'quoting') throw conflict('invalid_status', '只有待审核的订单可以审核');
+      await tx.update(orders).set({ status: 'pending_payment', updatedAt: new Date() }).where(eq(orders.id, id));
+      await audit(tx, 'order', id, 'approved', { note });
+      return this.get(id, tx);
+    });
+  }
+
+  async addPayment(id: number, p: PaymentInput) {
+    return this.db.transaction(async (tx) => {
+      const o = await this.lock(tx, id);
+      const purpose = p.purpose ?? 'goods';
+      if (purpose === 'goods' && o.status !== 'pending_payment') throw conflict('invalid_status', '订单当前不在待付款状态');
+      if (o.status === 'cancelled') throw conflict('invalid_status', '订单已取消');
+      await tx.insert(payments).values({ ...p, purpose, amount: p.amount.toFixed(2), orderId: id });
+      if (purpose === 'goods') {
+        const paidJpy = o.paidJpy + p.amountJpy;
+        await tx.update(orders).set({ paidJpy, updatedAt: new Date() }).where(eq(orders.id, id));
+        if (paidJpy >= o.goodsAmount) await this.markPaid(tx, id);
+      }
+      return this.get(id, tx);
+    });
+  }
+
+  /** 同行授信下单：检查可用额度后直接进入采购 */
+  async confirmCredit(id: number) {
+    return this.db.transaction(async (tx) => {
+      const o = await this.lock(tx, id);
+      if (o.payMode !== 'credit') throw new DomainError('not_credit_order', '该订单不是授信订单');
+      if (o.status !== 'pending_payment') throw conflict('invalid_status', '订单当前不在待付款状态');
+      const usage = await this.parties.creditUsage(o.customerId, tx);
+      if (usage.available < o.goodsAmount - o.paidJpy) {
+        throw new DomainError('credit_exceeded', `授信额度不足：可用 ¥${usage.available}，本单需 ¥${o.goodsAmount - o.paidJpy}`);
+      }
+      await this.markPaid(tx, id);
+      await audit(tx, 'order', id, 'credit_confirmed', usage);
+      return this.get(id, tx);
+    });
+  }
+
+  private async markPaid(tx: DbOrTx, id: number) {
+    await tx.update(orders).set({ status: 'paid', updatedAt: new Date() }).where(eq(orders.id, id));
+    await this.dispatch.startProcurement(tx, id);
+  }
+
+  /** 取消整单：仅限尚未开始采购前；已收款的返回应退金额，由财务退款 */
+  async cancel(id: number, reason: string) {
+    return this.db.transaction(async (tx) => {
+      const o = await this.lock(tx, id);
+      if (!['quoting', 'pending_payment'].includes(o.status)) throw conflict('invalid_status', '订单已开始采购，请逐件取消');
+      await tx.update(orders).set({ status: 'cancelled', updatedAt: new Date() }).where(eq(orders.id, id));
+      await tx.update(orderItems).set({ status: 'cancelled' }).where(eq(orderItems.orderId, id));
+      await audit(tx, 'order', id, 'cancelled', { reason, refundDue: o.paidJpy });
+      return { refundDue: o.paidJpy };
+    });
+  }
+
+  /** 取消单件（如买不到）：只允许未买到的明细 */
+  async cancelItem(itemId: number, reason: string) {
+    return this.db.transaction(async (tx) => {
+      const [item] = await tx.select().from(orderItems).where(eq(orderItems.id, itemId));
+      if (!item) throw notFound('订单明细', itemId);
+      if (!['pending', 'purchasing'].includes(item.status)) throw conflict('invalid_status', '已买到的商品不能取消');
+      const active = await tx.select().from(buyerTasks).where(and(eq(buyerTasks.orderItemId, itemId),
+        inArray(buyerTasks.status, ['accepted', 'arrived', 'paid_unverified', 'verified'])));
+      if (active.length) throw conflict('task_active', `买手任务 ${active[0].taskNo} 进行中，不能取消`);
+      await tx.update(buyerTasks).set({ status: 'cancelled' })
+        .where(and(eq(buyerTasks.orderItemId, itemId), eq(buyerTasks.status, 'waiting_dispatch')));
+      await tx.update(orderItems).set({ status: 'cancelled' }).where(eq(orderItems.id, itemId));
+      const status = await refreshOrderStatus(tx, item.orderId);
+      const refundDue = item.unitPrice * item.qty;
+      await audit(tx, 'order_item', itemId, 'cancelled', { reason, refundDue });
+      return { orderStatus: status, refundDue };
+    });
+  }
+
+  async setShippingFee(id: number, fee: number) {
+    const [o] = await this.db.update(orders).set({ shippingFee: fee, updatedAt: new Date() }).where(eq(orders.id, id)).returning();
+    if (!o) throw notFound('订单', id);
+    return o;
+  }
+
+  async markDelivered(id: number) { return this.advance(id, 'shipped', 'delivered'); }
+  async complete(id: number) { return this.advance(id, 'delivered', 'completed'); }
+
+  private async advance(id: number, from: OrderStatus, to: OrderStatus) {
+    return this.db.transaction(async (tx) => {
+      const o = await this.lock(tx, id);
+      if (o.status !== from) throw conflict('invalid_status', `订单需为 ${from} 状态`);
+      await tx.update(orders).set({ status: to, updatedAt: new Date() }).where(eq(orders.id, id));
+      return this.get(id, tx);
+    });
+  }
+
+  private async lock(tx: DbOrTx, id: number) {
+    const [o] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
+    if (!o) throw notFound('订单', id);
+    return o;
+  }
+}

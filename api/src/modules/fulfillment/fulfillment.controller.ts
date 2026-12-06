@@ -1,0 +1,31 @@
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { z } from 'zod';
+import { idParam, ZodPipe } from '../../common/zod.pipe';
+import { FulfillmentService } from './fulfillment.service';
+
+const inboundSchema = z.object({
+  purchaseRecordId: z.number().int().positive(), warehouseCode: z.string().min(1),
+  qcStatus: z.enum(['passed', 'failed']).optional(), qcNote: z.string().optional(), photos: z.array(z.string()).optional(),
+});
+const shipmentSchema = z.object({
+  inboundIds: z.array(z.number().int().positive()).min(1), route: z.enum(['jp_direct', 'cbec', 'hk_transit']),
+  warehouseCode: z.string().min(1), carrier: z.string().min(1), trackingNo: z.string().optional(),
+  exportDeclarationNo: z.string().optional(), exportDocFiles: z.array(z.string()).optional(),
+  declaredValue: z.number().int().nonnegative().optional(), insured: z.boolean().optional(),
+});
+const shipmentPatch = z.object({
+  trackingNo: z.string(), exportDeclarationNo: z.string(), exportDocFiles: z.array(z.string()), deliveredAt: z.coerce.date(),
+}).partial();
+
+@Controller('admin')
+export class FulfillmentController {
+  constructor(private readonly svc: FulfillmentService) {}
+
+  @Post('inbounds') receive(@Body(new ZodPipe(inboundSchema)) b: z.infer<typeof inboundSchema>) { return this.svc.receive(b); }
+  @Get('inbounds/pending-shipment') pending(@Query('warehouse') w?: string) { return this.svc.pendingShipment(w); }
+  @Post('shipments') ship(@Body(new ZodPipe(shipmentSchema)) b: z.infer<typeof shipmentSchema>) { return this.svc.ship(b); }
+  @Get('shipments/:id') get(@Param('id', idParam) id: number) { return this.svc.getShipment(id); }
+  @Patch('shipments/:id') update(@Param('id', idParam) id: number, @Body(new ZodPipe(shipmentPatch)) b: z.infer<typeof shipmentPatch>) {
+    return this.svc.updateShipment(id, b);
+  }
+}

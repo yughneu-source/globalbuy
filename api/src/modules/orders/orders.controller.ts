@@ -1,0 +1,52 @@
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { z } from 'zod';
+import { idParam, ZodPipe } from '../../common/zod.pipe';
+import { OrdersService } from './orders.service';
+
+const yen = z.number().int().nonnegative();
+const itemSchema = z.object({
+  skuId: z.number().int().positive().optional(), brandId: z.number().int().positive().optional(),
+  listPrice: yen.positive().optional(), unitPriceOverride: yen.optional(), qty: z.number().int().positive().default(1),
+  procurement: z.enum(['A', 'B', 'C']).optional(), description: z.string().optional(),
+}).refine((i) => i.skuId || (i.brandId && i.listPrice), '每件商品需要 skuId，或 brandId + listPrice');
+const orderSchema = z.object({
+  customerId: z.number().int().positive(),
+  channel: z.enum(['admin', 'miniapp', 'wholesale_portal', 'overseas_web', 'api']).default('admin'),
+  currency: z.string().length(3).optional(), payMode: z.enum(['full', 'credit']).optional(),
+  route: z.enum(['jp_direct', 'cbec', 'hk_transit']).optional(), addressId: z.number().int().positive().optional(),
+  remark: z.string().optional(), items: z.array(itemSchema).min(1),
+});
+const paymentSchema = z.object({
+  method: z.enum(['wechat', 'alipay', 'card', 'bank', 'paypal']), currency: z.string().length(3),
+  amount: z.number().positive(), amountJpy: yen.positive(), purpose: z.enum(['goods', 'shipping']).optional(),
+  externalId: z.string().optional(),
+});
+const orderStatus = z.enum(['quoting', 'pending_payment', 'paid', 'purchasing', 'purchased', 'inbound', 'shipped', 'delivered', 'completed', 'cancelled']);
+const reason = new ZodPipe(z.object({ reason: z.string().min(1) }));
+
+@Controller('admin')
+export class OrdersController {
+  constructor(private readonly svc: OrdersService) {}
+
+  @Post('orders') create(@Body(new ZodPipe(orderSchema)) o: z.infer<typeof orderSchema>) { return this.svc.create(o); }
+  @Get('orders') list(@Query('status') status?: string, @Query('customerId') customerId?: string) {
+    return this.svc.list({ status: orderStatus.optional().parse(status || undefined), customerId: customerId ? Number(customerId) : undefined });
+  }
+  @Get('orders/:id') get(@Param('id', idParam) id: number) { return this.svc.get(id); }
+  @Post('orders/:id/approve') approve(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ note: z.string().optional() }))) b: { note?: string }) {
+    return this.svc.approve(id, b.note);
+  }
+  @Post('orders/:id/payments') pay(@Param('id', idParam) id: number, @Body(new ZodPipe(paymentSchema)) p: z.infer<typeof paymentSchema>) {
+    return this.svc.addPayment(id, p);
+  }
+  @Post('orders/:id/confirm-credit') credit(@Param('id', idParam) id: number) { return this.svc.confirmCredit(id); }
+  @Post('orders/:id/cancel') cancel(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) { return this.svc.cancel(id, b.reason); }
+  @Patch('orders/:id/shipping-fee') fee(@Param('id', idParam) id: number, @Body(new ZodPipe(z.object({ shippingFee: yen }))) b: { shippingFee: number }) {
+    return this.svc.setShippingFee(id, b.shippingFee);
+  }
+  @Post('orders/:id/delivered') delivered(@Param('id', idParam) id: number) { return this.svc.markDelivered(id); }
+  @Post('orders/:id/complete') complete(@Param('id', idParam) id: number) { return this.svc.complete(id); }
+  @Post('order-items/:id/cancel') cancelItem(@Param('id', idParam) id: number, @Body(reason) b: { reason: string }) {
+    return this.svc.cancelItem(id, b.reason);
+  }
+}

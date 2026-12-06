@@ -1,0 +1,349 @@
+/**
+ * GlobalBuy 数据库结构（Drizzle ORM / PostgreSQL 16）
+ * 约定：金额为日元整数；比例为 numeric(6,4)，在代码里是 number（0.1 = 10%）。
+ */
+import {
+  pgTable, pgEnum, bigserial, bigint, text, boolean, timestamp, integer, smallint,
+  numeric, jsonb, date, char, customType, uniqueIndex, index, primaryKey,
+} from 'drizzle-orm/pg-core';
+
+/** numeric(6,4) ↔ number */
+const rate = customType<{ data: number; driverData: string }>({
+  dataType: () => 'numeric(6,4)',
+  toDriver: (v) => v.toFixed(4),
+  fromDriver: (v) => Number(v),
+});
+/** numeric(12,6) ↔ number（汇率） */
+const fx = customType<{ data: number; driverData: string }>({
+  dataType: () => 'numeric(12,6)',
+  toDriver: (v) => String(v),
+  fromDriver: (v) => Number(v),
+});
+const yen = (name: string) => bigint(name, { mode: 'number' });
+const id = () => bigserial('id', { mode: 'number' }).primaryKey();
+const ref = (name: string) => bigint(name, { mode: 'number' });
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const createdAt = () => ts('created_at').notNull().defaultNow();
+const textArr = (name: string) => text(name).array().notNull().default([]);
+
+// ========== 枚举 ==========
+export const customerType = pgEnum('customer_type', ['retail', 'wholesale', 'overseas']);
+export const procurementType = pgEnum('procurement_type', ['A', 'B', 'C']);
+export const orderStatus = pgEnum('order_status', [
+  'quoting', 'pending_payment', 'paid', 'purchasing', 'purchased', 'inbound',
+  'shipped', 'delivered', 'completed', 'cancelled',
+]);
+export const itemStatus = pgEnum('item_status', [
+  'pending', 'purchasing', 'purchased', 'inbound', 'shipped', 'cancelled',
+]);
+export const taskStatus = pgEnum('task_status', [
+  'waiting_dispatch', 'accepted', 'arrived', 'paid_unverified', 'verified',
+  'delivered', 'timeout', 'failed', 'cancelled',
+]);
+export const dispatchMode = pgEnum('dispatch_mode', ['grab', 'assign', 'directed']);
+export const shipRoute = pgEnum('ship_route', ['jp_direct', 'cbec', 'hk_transit']);
+export const taxStatus = pgEnum('tax_status', ['pending_docs', 'ready', 'filed', 'refunded', 'rejected']);
+export const buyerLevel = pgEnum('buyer_level', ['novice', 'regular', 'senior']);
+
+// ========== 系统 ==========
+export const fxRates = pgTable('fx_rates', {
+  id: id(),
+  currency: char('currency', { length: 3 }).notNull(),
+  jpyPerUnit: fx('jpy_per_unit').notNull(),
+  markup: rate('markup').notNull().default(0),
+  effectiveAt: ts('effective_at').notNull().defaultNow(),
+});
+
+export const auditLogs = pgTable('audit_logs', {
+  id: id(),
+  actorType: text('actor_type').notNull(),
+  actorId: ref('actor_id'),
+  entity: text('entity').notNull(),
+  entityId: ref('entity_id').notNull(),
+  action: text('action').notNull(),
+  detail: jsonb('detail'),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.entity, t.entityId)]);
+
+// ========== 商品 ==========
+export const brands = pgTable('brands', {
+  id: id(),
+  code: text('code').notNull().unique(),
+  nameZh: text('name_zh').notNull(),
+  nameEn: text('name_en').notNull(),
+  category: text('category').notNull(),
+  siteUrl: text('site_url'),
+  siteType: text('site_type'),
+  onlinePurchasable: text('online_purchasable'),
+  defaultProcurement: procurementType('default_procurement').notNull().default('B'),
+  limitNote: text('limit_note'),
+  logisticsNote: text('logistics_note'),
+  active: boolean('active').notNull().default(true),
+  notes: text('notes'),
+});
+
+export const products = pgTable('products', {
+  id: id(),
+  brandId: ref('brand_id').notNull().references(() => brands.id),
+  series: text('series'),
+  modelNo: text('model_no'),
+  name: text('name').notNull(),
+  category: text('category'),
+  material: text('material'),
+  images: textArr('images'),
+  sourceUrl: text('source_url'),
+  procurement: procurementType('procurement'),
+  scarcity: smallint('scarcity').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.brandId), uniqueIndex().on(t.brandId, t.modelNo)]);
+
+export const skus = pgTable('skus', {
+  id: id(),
+  productId: ref('product_id').notNull().references(() => products.id),
+  color: text('color'),
+  size: text('size'),
+  skuCode: text('sku_code'),
+  listPrice: yen('list_price'),
+  stockStatus: text('stock_status').notNull().default('unknown'),
+  lastCheckedAt: ts('last_checked_at'),
+}, (t) => [index().on(t.productId)]);
+
+export const skuPriceHistory = pgTable('sku_price_history', {
+  id: id(),
+  skuId: ref('sku_id').notNull().references(() => skus.id),
+  listPrice: yen('list_price').notNull(),
+  source: text('source').notNull(),
+  recordedAt: ts('recorded_at').notNull().defaultNow(),
+});
+
+/** 同行 = 含税价 × 折扣；零售/海外 = 含税价 × (1 + 上浮)。优先级：规格 > 款式 > 品牌 */
+export const priceRules = pgTable('price_rules', {
+  id: id(),
+  brandId: ref('brand_id').references(() => brands.id),
+  productId: ref('product_id').references(() => products.id),
+  skuId: ref('sku_id').references(() => skus.id),
+  customerType: customerType('customer_type').notNull(),
+  customerLevel: text('customer_level'),
+  priceFactor: rate('price_factor').notNull(),
+  scarcityPremium: yen('scarcity_premium').notNull().default(0),
+  minMargin: rate('min_margin'),
+  validFrom: date('valid_from'),
+  validTo: date('valid_to'),
+});
+
+// ========== 采购渠道 ==========
+export const purchaseChannels = pgTable('purchase_channels', {
+  id: id(),
+  name: text('name').notNull(),
+  kind: text('kind').notNull(),
+  city: text('city'),
+  address: text('address'),
+  conditions: text('conditions'),
+  active: boolean('active').notNull().default(true),
+});
+
+export const channelBrandDiscounts = pgTable('channel_brand_discounts', {
+  id: id(),
+  channelId: ref('channel_id').notNull().references(() => purchaseChannels.id),
+  brandId: ref('brand_id').notNull().references(() => brands.id),
+  discountRate: rate('discount_rate').notNull().default(0),
+  excluded: boolean('excluded').notNull().default(false),
+  validFrom: date('valid_from'),
+  validTo: date('valid_to'),
+}, (t) => [index().on(t.brandId)]);
+
+// ========== 客户 ==========
+export const customers = pgTable('customers', {
+  id: id(),
+  type: customerType('type').notNull(),
+  level: text('level').notNull().default('normal'),
+  name: text('name').notNull(),
+  companyName: text('company_name'),
+  phone: text('phone'),
+  email: text('email'),
+  currency: char('currency', { length: 3 }).notNull().default('CNY'),
+  kycStatus: text('kyc_status').notNull().default('none'),
+  creditLimit: yen('credit_limit').notNull().default(0),
+  deposit: yen('deposit').notNull().default(0),
+  source: text('source'),
+  createdAt: createdAt(),
+});
+
+export const customerAddresses = pgTable('customer_addresses', {
+  id: id(),
+  customerId: ref('customer_id').notNull().references(() => customers.id),
+  country: char('country', { length: 2 }).notNull(),
+  recipient: text('recipient').notNull(),
+  phone: text('phone').notNull(),
+  address: text('address').notNull(),
+  isDefault: boolean('is_default').notNull().default(false),
+});
+
+// ========== 订单 ==========
+export const orders = pgTable('orders', {
+  id: id(),
+  orderNo: text('order_no').notNull().unique(),
+  customerId: ref('customer_id').notNull().references(() => customers.id),
+  channel: text('channel').notNull(),
+  status: orderStatus('status').notNull().default('quoting'),
+  currency: char('currency', { length: 3 }).notNull(),
+  fxRate: fx('fx_rate'),
+  goodsAmount: yen('goods_amount').notNull().default(0),
+  shippingFee: yen('shipping_fee').notNull().default(0),
+  paidJpy: yen('paid_jpy').notNull().default(0),
+  payMode: text('pay_mode').notNull().default('full'),
+  route: shipRoute('route'),
+  addressId: ref('address_id').references(() => customerAddresses.id),
+  needsReview: boolean('needs_review').notNull().default(false),
+  remark: text('remark'),
+  createdAt: createdAt(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+}, (t) => [index().on(t.customerId), index().on(t.status)]);
+
+export const orderItems = pgTable('order_items', {
+  id: id(),
+  orderId: ref('order_id').notNull().references(() => orders.id),
+  skuId: ref('sku_id').references(() => skus.id),
+  brandId: ref('brand_id').notNull().references(() => brands.id),
+  description: text('description').notNull(),
+  qty: integer('qty').notNull().default(1),
+  listPrice: yen('list_price').notNull(),
+  priceFactor: rate('price_factor').notNull(),
+  unitPrice: yen('unit_price').notNull(),
+  procurement: procurementType('procurement').notNull(),
+  estMargin: rate('est_margin'),
+  marginWarning: boolean('margin_warning').notNull().default(false),
+  status: itemStatus('status').notNull().default('pending'),
+}, (t) => [index().on(t.orderId)]);
+
+export const payments = pgTable('payments', {
+  id: id(),
+  orderId: ref('order_id').notNull().references(() => orders.id),
+  method: text('method').notNull(),
+  currency: char('currency', { length: 3 }).notNull(),
+  amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+  amountJpy: yen('amount_jpy').notNull(),
+  purpose: text('purpose').notNull().default('goods'), // goods / shipping
+  externalId: text('external_id'),
+  paidAt: ts('paid_at').notNull().defaultNow(),
+});
+
+// ========== 买手与采购 ==========
+export const buyers = pgTable('buyers', {
+  id: id(),
+  name: text('name').notNull(),
+  phone: text('phone').notNull(),
+  lineId: text('line_id'),
+  city: text('city').notNull(),
+  areas: textArr('areas'),
+  brandIds: bigint('brand_ids', { mode: 'number' }).array().notNull().default([]),
+  level: buyerLevel('level').notNull().default('novice'),
+  perOrderLimit: yen('per_order_limit').notNull().default(300000),
+  creditScore: integer('credit_score').notNull().default(100),
+  deposit: yen('deposit').notNull().default(0),
+  commissionRate: rate('commission_rate').notNull().default(0.02),
+  status: text('status').notNull().default('active'),
+  createdAt: createdAt(),
+});
+
+export const buyerTasks = pgTable('buyer_tasks', {
+  id: id(),
+  taskNo: text('task_no').notNull().unique(),
+  orderItemId: ref('order_item_id').notNull().references(() => orderItems.id),
+  buyerId: ref('buyer_id').references(() => buyers.id),
+  channelId: ref('channel_id').references(() => purchaseChannels.id),
+  mode: dispatchMode('mode').notNull(),
+  status: taskStatus('status').notNull().default('waiting_dispatch'),
+  budget: yen('budget').notNull(),
+  commission: yen('commission').notNull().default(0),
+  deadline: ts('deadline'),
+  acceptedAt: ts('accepted_at'),
+  arrivedAt: ts('arrived_at'),
+  arrivedLat: numeric('arrived_lat', { precision: 9, scale: 6 }),
+  arrivedLng: numeric('arrived_lng', { precision: 9, scale: 6 }),
+  failReason: text('fail_reason'),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.status, t.deadline), index().on(t.buyerId, t.status)]);
+
+export const taskEvents = pgTable('task_events', {
+  id: id(),
+  taskId: ref('task_id').notNull().references(() => buyerTasks.id),
+  fromStatus: taskStatus('from_status'),
+  toStatus: taskStatus('to_status').notNull(),
+  actorType: text('actor_type').notNull(),
+  actorId: ref('actor_id'),
+  note: text('note'),
+  createdAt: createdAt(),
+});
+
+/** 采购凭证：退税单据链起点 */
+export const purchaseRecords = pgTable('purchase_records', {
+  id: id(),
+  orderItemId: ref('order_item_id').notNull().references(() => orderItems.id),
+  taskId: ref('task_id').references(() => buyerTasks.id),
+  channelId: ref('channel_id').references(() => purchaseChannels.id),
+  storeName: text('store_name').notNull(),
+  paidAmount: yen('paid_amount').notNull(),
+  consumptionTax: yen('consumption_tax').notNull(),
+  invoiceRegNo: text('invoice_reg_no'),
+  receiptImages: textArr('receipt_images'),
+  ocrResult: jsonb('ocr_result'),
+  flags: textArr('flags'),
+  verified: boolean('verified').notNull().default(false),
+  verifiedAt: ts('verified_at'),
+  purchasedAt: ts('purchased_at').notNull(),
+}, (t) => [index().on(t.orderItemId)]);
+
+// ========== 仓储物流 ==========
+export const warehouses = pgTable('warehouses', {
+  id: id(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  country: char('country', { length: 2 }).notNull(),
+});
+
+export const inbounds = pgTable('inbounds', {
+  id: id(),
+  purchaseRecordId: ref('purchase_record_id').notNull().unique().references(() => purchaseRecords.id),
+  warehouseId: ref('warehouse_id').notNull().references(() => warehouses.id),
+  barcode: text('barcode').notNull().unique(),
+  qcStatus: text('qc_status').notNull().default('passed'),
+  qcNote: text('qc_note'),
+  photos: textArr('photos'),
+  receivedAt: ts('received_at').notNull().defaultNow(),
+});
+
+export const shipments = pgTable('shipments', {
+  id: id(),
+  shipmentNo: text('shipment_no').notNull().unique(),
+  route: shipRoute('route').notNull(),
+  fromWarehouseId: ref('from_warehouse_id').notNull().references(() => warehouses.id),
+  carrier: text('carrier').notNull(),
+  trackingNo: text('tracking_no'),
+  exporterName: text('exporter_name').notNull(),
+  exportDeclarationNo: text('export_declaration_no'),
+  exportDocFiles: textArr('export_doc_files'),
+  declaredValue: yen('declared_value'),
+  insured: boolean('insured').notNull().default(false),
+  shippedAt: ts('shipped_at').notNull().defaultNow(),
+  deliveredAt: ts('delivered_at'),
+});
+
+export const shipmentItems = pgTable('shipment_items', {
+  shipmentId: ref('shipment_id').notNull().references(() => shipments.id),
+  inboundId: ref('inbound_id').notNull().unique().references(() => inbounds.id),
+}, (t) => [primaryKey({ columns: [t.shipmentId, t.inboundId] })]);
+
+// ========== 财务 ==========
+export const taxLedger = pgTable('tax_ledger', {
+  id: id(),
+  purchaseRecordId: ref('purchase_record_id').notNull().unique().references(() => purchaseRecords.id),
+  shipmentId: ref('shipment_id').references(() => shipments.id),
+  taxAmount: yen('tax_amount').notNull(),
+  period: char('period', { length: 7 }),
+  status: taxStatus('status').notNull().default('pending_docs'),
+  missingDocs: textArr('missing_docs'),
+  filedAt: date('filed_at'),
+  refundedAt: date('refunded_at'),
+}, (t) => [index().on(t.period, t.status)]);
