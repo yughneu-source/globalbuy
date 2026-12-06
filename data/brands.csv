@@ -1,0 +1,93 @@
+﻿编号,品牌(中文),品牌(英文),品类,官网链接,站点类型,日本线上可购(初判),采购类型建议,限购/稀缺,物流注意,待处理
+B001,爱马仕,Hermès,奢侈品皮具时装,https://www.hermes.com/jp/ja/,官方日本站,部分（小皮具/配饰；热门包不上线）,C,热门包配货制，需消费记录,鳄鱼等稀有皮需 CITES 出口许可,
+B002,香奈儿,Chanel,奢侈品皮具时装,https://www.chanel.com/ja_JP/fashion.html,官方日本站,否（时装/包仅门店；美妆可线上）,C,包限购，门店排队,,客户发了两个链接，已合并
+B003,路易威登,Louis Vuitton,奢侈品皮具时装,https://jp.louisvuitton.com/jpn-jp/homepage,官方日本站,是,A/B,部分热门款限购,,
+B004,古驰,Gucci,奢侈品皮具时装,https://www.gucci.com/jp/ja/,官方日本站,是,A,,,
+B005,迪奥,Dior,奢侈品皮具时装,https://www.dior.com/ja_jp,官方日本站,是,A/B,部分热门包限购,香水属危险品，空运受限,
+B006,赛琳,Celine,奢侈品皮具时装,https://www.celine.com/ja-jp/home,官方日本站,是,A/B,,,
+B007,圣罗兰,Saint Laurent (YSL),奢侈品皮具时装,https://www.ysl.com/ja-jp,官方日本站,是,A,,,
+B008,普拉达,Prada,奢侈品皮具时装,https://www.prada.com/jp/ja.html,官方日本站,是,A,,,
+B009,缪缪,Miu Miu,奢侈品皮具时装,https://www.miumiu.com/jp/ja/,官方日本站,是,A/B,热门款易断货,,原链接为搜索页，已改为首页
+B010,葆蝶家,Bottega Veneta,奢侈品皮具时装,https://www.bottegaveneta.com/ja-jp,官方日本站,是,A,,,
+B011,罗意威,Loewe,奢侈品皮具时装,https://www.loewe.com/jap/ja/,官方日本站,是,A,,,原链接为礼品专题页，已改为首页
+B012,芬迪,Fendi,奢侈品皮具时装,https://www.fendi.com/jp-ja/,官方日本站,是,A,,,
+B013,巴黎世家,Balenciaga,奢侈品皮具时装,https://www.balenciaga.com/ja-jp/,官方日本站,是,A,,,
+B014,巴宝莉,Burberry,奢侈品皮具时装,https://jp.burberry.com/,官方日本站,是,A,,,
+B015,菲拉格慕,Ferragamo,奢侈品皮具时装,https://www.ferragamo.com/shop/jpn/ja,官方日本站,是,A,,,客户主要需求：腰带
+B016,华伦天奴,Valentino,奢侈品皮具时装,https://www.valentino.com/ja-jp/,官方日本站,是,A,,,原链接为铆钉鞋专题页，已改为首页
+B017,麦昆,Alexander McQueen,奢侈品皮具时装,https://www.alexandermcqueen.com/ja-jp,官方日本站,是,A,,,
+B018,罗杰维维亚,Roger Vivier,奢侈品皮具时装,https://www.rogervivier.com/jp-ja/home/,官方日本站,是,A,,,
+B019,周仰杰,Jimmy Choo,奢侈品皮具时装,https://www.jimmychoo.jp/,官方日本站,是,A,,,原链接为女鞋分类页，已改为首页
+B020,托德斯,Tod's,奢侈品皮具时装,https://www.tods.com/jp-ja/home.html,官方日本站,是,A,,,
+B021,蔻依,Chloé,奢侈品皮具时装,https://www.chloe.com/jp/chloe/shop-online/,官方日本站,是,A,,,
+B022,戈雅,Goyard,奢侈品皮具时装,https://www.goyard.com/ja_jp/,官方日本站,待核实（主要门店销售）,B/C,热门款常缺货,,原链接为单品页，已改为首页
+B023,德尔沃,Delvaux,奢侈品皮具时装,https://jp.delvaux.com/ja,官方日本站,是,A/B,,,
+B024,巴利,Bally,奢侈品皮具时装,https://www.bally.jp/ja/home,官方日本站,是,A,,,
+B025,蒙克莱,Moncler,奢侈品皮具时装,https://www.moncler.com/ja-jp/,官方日本站,是,A,,羽绒服体积大，运费按体积重量计,
+B026,麦丝玛拉,Max Mara,奢侈品皮具时装,https://www.maxmara.cn/,非日本站（中国站）,待核实,A/B,,,需替换为日本官网（疑似 https://jp.maxmara.com/，待核实）
+B027,肯佐,Kenzo,奢侈品皮具时装,https://www.kenzo.com/jp/ja/home,官方日本站,是,A,,,
+B028,亚历山大王,Alexander Wang,轻奢时装,https://www.alexanderwang.com/jp-ja/,官方日本站,是,A,,,
+B029,AMI,AMI Paris,轻奢时装,https://www.amiparis.com/jp/,官方日本站,是,A,,,
+B030,Acne Studios,Acne Studios,轻奢时装,https://www.acnestudios.com/jp/ja/,官方日本站,是,A,,,客户主要需求：围巾
+B031,珑骧,Longchamp,轻奢时装,https://www.longchamp.com/jp/ja/,官方日本站,是,A,,,
+B032,蔻驰,Coach,轻奢时装,https://www.coachoutlet.cn/,非日本站（中国奥特莱斯站）,待核实,A,,,需替换为日本官网（疑似 https://japan.coach.com/，待核实）
+B033,汤丽柏琦,Tory Burch,轻奢时装,https://www.toryburch.cn/,非日本站（中国站）,待核实,A,,,需替换为日本官网（疑似 https://www.toryburch.jp/，待核实）
+B034,VASIC,VASIC,轻奢时装,https://www.vasic-newyork.jp/,官方日本站,是,A,,,
+B035,浪凡蓝,LANVIN en Bleu,轻奢时装,https://www.lanvin-en-bleu.com/top/CSfTop.jsp,官方日本站,是,A,,,注意：是日本副线 LANVIN en Bleu，不是 LANVIN 主线
+B036,西太后,Vivienne Westwood,轻奢时装,https://www.viviennewestwood-tokyo.com/top/CSfTop.jsp,官方日本站,是,A,,,
+B037,加拿大鹅,Canada Goose,运动户外,https://www.canadagoose.jp/,官方日本站,是,A,,羽绒服体积大；部分款含郊狼毛，需确认目的国规定,
+B038,北面,The North Face (Goldwin),运动户外,https://www.goldwin.co.jp/tnf/,官方日本站,是,A/B,日本限定款易断货,,客户发了两次，已合并
+B039,鬼冢虎,Onitsuka Tiger,运动户外,https://theonitsuka.com/,官方日本站,是,A/B,热门款限购,,
+B040,匡威,Converse Japan,运动户外,https://shop.converse.co.jp/shop/default.aspx,官方日本站,是,A,,,
+B041,川久保玲 PLAY,Comme des Garçons PLAY,日本设计师品牌,https://shop.doverstreetmarket.com/jp/comme-des-garcons/play,第三方零售（Dover Street Market）,是,A/B,热门款限购,,
+B042,三宅一生 BAO BAO,BAO BAO ISSEY MIYAKE,日本设计师品牌,https://www.baobaoisseymiyake.com/,官方日本站,是,A/B,限购，热门色常缺货,,
+B043,三宅一生褶皱包,ISSEY MIYAKE,日本设计师品牌,https://store.isseymiyake.com/c/all_accessories_all/all_bag_all,官方日本站,是,A/B,,,
+B044,山本耀司,Yohji Yamamoto,日本设计师品牌,https://theshopyohjiyamamoto.com/,官方日本站,是,A,,,
+B045,村上隆太阳花,Takashi Murakami（六本木新城限定）,日本设计师品牌,https://www.roppongihills.com/zh-CHS/sp/takashimurakamiproject/limiteditem/,活动页（六本木新城）,否（现场/抽选）,C,限定发售，可能需抽选或排队,,活动性商品，需确认是否仍在售
+B046,克罗心,Chrome Hearts,日本设计师品牌,https://www.j-connection.jp/c/brand/chromehearts,第三方零售（J-Connection）,否（官方无线上；第三方为转售）,C,官方仅门店,,官方渠道仅门店；第三方转售价格偏高，需确认采购渠道
+B047,CA4LA,CA4LA,帽子配饰,https://www.ca4la.com/category/HAT/,官方日本站,是,A,,,
+B048,OVERRIDE,OVERRIDE,帽子配饰,https://override-online.com/shop/default.aspx,官方日本站,是,A,明星同款易断货,,客户备注：孙俪同款
+B049,袋鼠帽,KANGOL,帽子配饰,https://kangol.jp/shop/default.aspx,官方日本站,是,A,,,
+B050,REDLINE,REDLINE,帽子配饰,https://www.hpfrance.com/brand/redline,第三方零售（H.P.FRANCE）,是,A,,,
+B051,可可希尼克,Cocoshnik,珠宝（日本）,https://store.hpplus.jp/fs/shop/r/r20165/,第三方零售（H.P.FRANCE 官方店）,是,A,,,
+B052,GP睡衣,gelato pique,家居服,https://gelatopique.com/,官方日本站,是,A,联名款限购,,
+B053,梵克雅宝,Van Cleef & Arpels,高级珠宝,https://www.vancleefarpels.com/jp/ja/collections/jewelry.html,官方日本站,部分,B/C,四叶草热门款常缺货,高价值，需保价运输,
+B054,卡地亚,Cartier,高级珠宝,https://www.cartier.jp/,官方日本站,是,A/B,,高价值，需保价运输,
+B055,蒂芙尼,Tiffany & Co.,高级珠宝,https://www.tiffany.co.jp/,官方日本站,是,A,,高价值，需保价运输,
+B056,宝格丽,Bulgari,高级珠宝,https://www.bulgari.com/ja-jp/,官方日本站,是,A/B,,高价值，需保价运输；香水属危险品,
+B057,海瑞温斯顿,Harry Winston,高级珠宝,https://www.harrywinston.cn/ja,非日本站（中国域名）,否（门店）,B/C,,高价值，需保价运输,需替换为日本官网（疑似 https://www.harrywinston.com/ja，待核实）
+B058,格拉夫,Graff,高级珠宝,https://www.graff.com/jp-ja/,官方日本站,待核实（以门店为主）,B/C,,高价值，需保价运输,原链接为单品页，已改为首页
+B059,尚美巴黎,Chaumet,高级珠宝,https://www.chaumet.com/jp_ja/,官方日本站,是,A/B,,高价值，需保价运输,
+B060,宝诗龙,Boucheron,高级珠宝,https://www.boucheron.com/ja_jp/,官方日本站,是,A/B,,高价值，需保价运输,
+B061,斐登,FRED,高级珠宝,https://www.fred.com/jp/ja_JP/,官方日本站,是,A/B,,高价值，需保价运输,已去掉链接中的广告跟踪参数
+B062,伯爵,Piaget,高级珠宝/腕表,https://www.piaget.com/jp-ja,官方日本站,部分,B,,高价值，需保价运输,
+B063,萧邦,Chopard,高级珠宝/腕表,https://www.chopard.com/ja-jp,官方日本站,是,A/B,,高价值，需保价运输,
+B064,布契拉提,Buccellati,高级珠宝,https://www.buccellati.com/jp_jp/,官方日本站,待核实,B,,高价值，需保价运输,
+B065,御木本,MIKIMOTO,珍珠珠宝,https://www.mikimoto.com/jp_jp/,官方日本站,是,A/B,,高价值，需保价运输,
+B066,塔思琦,TASAKI,珍珠珠宝,https://www.tasaki.co.jp/,官方日本站,是,A/B,,高价值，需保价运输,已去掉链接中的跟踪参数
+B067,小红心,AHKAH,珠宝（日本）,https://www.ahkah.jp/,官方日本站,是,A,,,
+B068,agete,agete,珠宝（日本）,https://agete.com/,官方日本站,是,A,,,客户原链接指向手表分类
+B069,Star Jewelry,STAR JEWELRY,珠宝（日本）,https://www.star-jewelry.com/,官方日本站,是,A,,,
+B070,Vendome青山,Vendome Aoyama,珠宝（日本）,https://vendome.jp/,官方日本站,是,A,,,客户发了两次，已合并
+B071,4°C,4°C,珠宝（日本）,https://www.fdcp.co.jp/4c-jewelry/,官方日本站,是,A,樱花等限定款,,原链接为樱花系列页
+B072,劳力士,Rolex,腕表,https://www.rolex.com/ja,官方品牌站（无线上销售）,否（仅授权门店）,C,热门款配货制,高价值，需保价运输,原链接为单款页（m124300），已改为品牌首页
+B073,欧米茄,OMEGA,腕表,https://www.omegawatches.jp/,官方日本站,是,A/B,,高价值，需保价运输,
+B074,积家,Jaeger-LeCoultre,腕表,https://www.jaeger-lecoultre.com/jp-ja,官方日本站,部分,B,,高价值，需保价运输,原链接为结账页，已改为首页
+B075,万国,IWC,腕表,https://www.iwc.com/jp/ja/watches.html,官方日本站,是,A/B,,高价值，需保价运输,已去掉链接中的筛选参数
+B076,江诗丹顿,Vacheron Constantin,腕表,https://www.vacheron-constantin.com/jp/ja/home.html,官方日本站,待核实,B/C,部分款配货,高价值，需保价运输,
+B077,宝珀,Blancpain,腕表,https://www.blancpain.cn/ja/product-finder,非日本站（中国域名）,待核实,B,,高价值，需保价运输,需替换为日本站（疑似 https://www.blancpain.com/ja，待核实）
+B078,浪琴,Longines,腕表,https://www.longines.com/jp/,官方日本站,是,A,,,
+B079,天梭,Tissot,腕表,https://www.tissotwatches.com/ja-jp/,官方日本站,是,A,,,
+B080,精工,SEIKO,腕表,https://www.seikowatches.com/jp-ja,官方日本站,是,A,日本限定款,,
+B081,西铁城,CITIZEN,腕表,https://citizen.jp/,官方日本站,是,A,,,
+B082,卡西欧,CASIO,腕表,https://casio.jp/,官方日本站,是,A,限定款,,
+B083,史努比手表,G-ONCE (Snoopy),腕表,https://g-once.com/,官方日本站,是,A,,,
+B084,植村秀,shu uemura,美妆护肤,https://www.shuuemura.jp/,官方日本站,是,A,节日限定款,液体/膏霜有空运限制,原链接为节日系列页
+B085,资生堂,SHISEIDO,美妆护肤,https://www.shiseido.co.jp/,官方日本站,是,A,,液体/膏霜有空运限制,
+B086,to/one,to/one,美妆护肤,https://toonecosmetics.com/,官方日本站,是,A,,液体/膏霜有空运限制,
+B087,御木本护肤,MIKIMOTO COSMETICS,美妆护肤,https://www.mikimoto-cosme.com/,官方日本站,是,A,,液体/膏霜有空运限制,
+B088,吉尔斯图亚特美妆,JILL STUART Beauty,美妆护肤,https://www.jillstuart-beauty.com/ja-jp/,官方日本站,是,A,限定款（镜子等）,,客户主要需求：镜子
+B089,Eyefunny,Eyefunny,珠宝（日本）,http://eyefunny.jp/,官方日本站,待核实,B,,,网站为 http（非 https），需确认是否还在运营
+B090,Jouete,Jouete,珠宝（日本）,https://www.jouete-online.com/,官方日本站,是,A,,,客户发了两次，已合并
+B091,雅萌,YA-MAN,美容仪器,https://www.ya-man.com/,官方日本站,是,A,,含锂电池，空运受限；电压 100V，需确认目的地,
+B092,卷发棒（Hair Beauron）,Bioprogramming Hair Beauron,美容仪器,https://bioprogramming-club.jp/collection/hairbeauron4dplus-curl-l,官方日本站,是,A,,电压 100V，需确认目的地,原链接为单品页
